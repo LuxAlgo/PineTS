@@ -213,6 +213,13 @@ export class TimeHelper {
         // Open of the chart bar `bars_back` bars ago; a negative offset projects the expected future bar.
         const openTime = Series.from(this.context.data.openTime);
         let barOpen = barsBack >= 0 ? openTime.get(barsBack) : openTime.get(0);
+        if (!sameTf && !parsed.session && !parsed.timezone && this.context._marketTime) {
+            // Resolve the chart-bar offset before the target-period offset. Only
+            // actual chart keys can be looked up in a host dataset.
+            const key = barsBack < 0 ? this.context.marketData?.[this.context.idx - barsBack]?.openTime : barOpen;
+            const period = this.context._marketTime.period(chartTf, tf, key, tfBarsBack);
+            if (period !== undefined) return (isClose ? period?.closeTime : period?.openTime) ?? NaN;
+        }
         if (barOpen == null || isNaN(barOpen)) return NaN;
         if (barsBack < 0) {
             if (!chartTf || -barsBack > MAX_PERIOD_STEPS) return NaN;

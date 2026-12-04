@@ -130,3 +130,31 @@ When live streaming is enabled (`eDate` undefined + provider source):
 3.  Recalculates last bar's results to reflect updated data
 4.  Appends new complete candles
 5.  Yields `null` when no new data is available
+
+## Host market time
+
+Hosts with exchange calendars or custom bar schedules can pass `{ session, marketTime }`
+as the seventh `PineTS` constructor argument. `marketTime` is an async `MarketTimeSource`
+that receives the dataset's `tickerId`, optional `session`, canonical chart `timeframe`,
+raw key range `[from, to)`, and `signal` for cancellation. PineTS acquires one snapshot
+before evaluating the first bar and requests additional keys in batches as candles arrive.
+Covered keys and successful empty responses are reused across repeated evaluations.
+
+`MarketTimeSnapshot` can supply `tradingDays`, `periods`, or both. Each supplies explicit
+half-open `coverage` ranges and non-overlapping `windows` in the source candles' raw
+`openTime` key space. This holds even if the provider uses close labels as raw keys.
+Keep window bounds stable across overlapping requests. A trading-day window's `tradingDay`
+is the UTC-midnight timestamp of the exchange trading date. For chart timeframes above one
+day, supply the last trading date of each chart bar. Period windows map raw keys to the
+target's true `openTime` and `closeTime`. Use timeframe keys such as `D` and `240` and
+include neighboring target windows if the host supports `timeframe_bars_back` across the
+requested range.
+
+`time_tradingday` uses the trading-day mapping. The default higher-timeframe calls to
+`time()`, `time_close()`, and `timeframe.change()` use the same target windows. `bars_back`
+selects an actual chart bar first, and `timeframe_bars_back` then moves through the ordered
+target periods supplied by the host. Negative chart offsets require the future chart candle
+to be available. An omitted capability or target timeframe uses the existing calendar
+calculation. A gap in declared coverage returns `na` for timestamps and `false` for
+`timeframe.change()`. Bare bar timestamps, same-timeframe calls, and calls with explicit
+nonempty session or timezone arguments keep their existing calculation.

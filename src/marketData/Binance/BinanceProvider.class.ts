@@ -385,6 +385,7 @@ export class BinanceProvider extends BaseProvider<BinanceProviderConfig> {
     }
 
     protected async _getMarketDataNative(tickerId: string, timeframe: string, limit?: number, sDate?: number, eDate?: number, options?: ProviderRequestOptions): Promise<Kline[]> {
+        tickerId = tickerId.replace(/^BINANCE:/, '');
         try {
             // Check cache first
             // Skip cache if eDate is undefined (live request) to ensure we get fresh data
@@ -455,7 +456,7 @@ export class BinanceProvider extends BaseProvider<BinanceProviderConfig> {
     }
 
     async getSymbolInfo(tickerId: string, options?: ProviderRequestOptions): Promise<ISymbolInfo> {
-        tickerId = stripTickerModifier(tickerId); // chart-type modifiers never reach the venue API
+        tickerId = stripTickerModifier(tickerId).replace(/^BINANCE:/, '');
         try {
             // tickerId comes in as "BTCUSDT" or "BTCUSDT.P"
             // We keep it EXACTLY as is for ticker field (Pine Script includes .P)
