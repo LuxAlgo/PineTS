@@ -8,6 +8,8 @@ export interface ProviderRequestOptions {
     budget?: ExecutionBudget;
     signal?: AbortSignal;
     deadline?: number;
+    /** Dataset session selected by the chart or ticker modifiers; omitted for the symbol default. */
+    session?: string;
     /** Internal BaseProvider hook: account raw pages before aggregation/trimming. */
     recordRawBars?: (count: number) => void;
 }

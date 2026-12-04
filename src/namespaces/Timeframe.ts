@@ -2,6 +2,7 @@ import { Series } from '../Series';
 import { PineRuntimeError } from '../errors/PineRuntimeError';
 import { ParsedTimeframe, formatTimeframe, parseTimeframe, timeframeFromSeconds, timeframeSeconds } from '../timeframe';
 import { tradingPeriodKey } from './tradingPeriod';
+import { getContextMarketTime } from '../marketData/MarketTime';
 
 const unwrap = (v: any) => (typeof v === 'function' ? v() : v instanceof Series ? v.get(0) : v);
 
@@ -90,6 +91,15 @@ export class Timeframe {
         const prevTime = Series.from(this.context.data.openTime).get(1);
 
         if (isNaN(currentTime) || isNaN(prevTime)) return false;
+
+        const marketTime = getContextMarketTime(this.context);
+        const currentPeriod = marketTime?.period(this.chart, tf, currentTime);
+        if (currentPeriod !== undefined) {
+            if (!currentPeriod) return false;
+            if (prevTime >= currentPeriod.from && prevTime < currentPeriod.to) return false;
+            const previousPeriod = marketTime!.period(this.chart, tf, prevTime);
+            return previousPeriod ? currentPeriod.openTime !== previousPeriod.openTime : prevTime < currentPeriod.from;
+        }
 
         const syminfo = this.context.pine?.syminfo;
         const timezone = syminfo?.timezone || 'UTC';

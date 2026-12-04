@@ -2,11 +2,13 @@
 // Copyright (C) 2026 LuxAlgo
 import { IProvider, ISymbolInfo } from './marketData/IProvider';
 import { BaseProvider } from './marketData/BaseProvider';
+import { MarketTimeCache, marketTimeCacheKey, resolveSecondaryMarketTime, setContextMarketTime, type MarketTimeSource } from './marketData/MarketTime';
 import { Context } from './Context.class';
-import { splitTickerModifier, withTickerModifier } from './tickerModifier';
+import { plainTickerId, splitTickerModifier, tickerSession, withTickerModifier } from './tickerModifier';
 import { createSyminfo } from './namespaces/Syminfo';
 import { Series } from './Series';
 import { Indicator } from './Indicator';
+import { detectMarketTimeUsage } from './Indicator/Indicator.class';
 import { toImportResolver } from './imports/Function/FunctionImportResolver.class';
 import type { IImportResolver, ImportResolverFn } from './imports/IImportResolver';
 import type { SourceMode } from './security/SourceMode';
@@ -17,9 +19,17 @@ import { renderBarAlerts } from './namespaces/alertEvents';
 import { isMarketOpenAt } from './namespaces/marketHours';
 import { processBarOrders, barPath, beginStrategyBar, riskStartBar, riskAtBarClose, processOrdersOnClose, processMarginCall, finalizeStrategyBar, finalizeStrategyRun, applyPendingCloseMarginCall, snapshotStrategyState, restoreStrategyState, snapToTick } from './namespaces/strategy/utils';
 
-import { parseTimeframe, timeframeSeconds } from './timeframe';
+import { canonicalTimeframe, parseTimeframe, timeframeSeconds } from './timeframe';
 
 type OHLC = { open: number; high: number; low: number; close: number };
+
+export interface PineTSOptions {
+    executionBudget?: ExecutionBudget;
+    signal?: AbortSignal;
+    deadline?: number;
+    session?: string;
+    marketTime?: MarketTimeSource;
+}
 
 function getTimeframeDurationMs(timeframe: string | undefined): number {
     const tf = parseTimeframe(timeframe);
@@ -82,7 +92,16 @@ export class PineTS {
      */
     public markAsSecondary(parent?: Context) {
         this._isSecondaryContext = true;
-        if (parent) this._importResolver = parent.importResolver;
+        if (parent) {
+            this._importResolver = parent.importResolver;
+            if (!this._marketTime) {
+                const resolved = resolveSecondaryMarketTime(parent, this.tickerId ?? '', this._session, this.timeframe);
+                if (resolved) {
+                    this._marketTime = resolved.cache;
+                    this._sharedMarketTimeCaches = resolved.shared;
+                }
+            }
+        }
     }
 
     private _syminfo: ISymbolInfo;
@@ -105,6 +124,10 @@ export class PineTS {
     private _hasBegunRun = false;
     private _executionTimeoutMs?: number;
     private _abortSignal?: AbortSignal;
+    private readonly _session?: string;
+    private _marketTime?: MarketTimeCache;
+    private _sharedMarketTimeCaches?: Map<string, MarketTimeCache>;
+    private _usesMarketTime: boolean = false;
 
     /**
      * Set the maximum total Pine loop iterations allowed across this run,
@@ -295,16 +318,24 @@ export class PineTS {
         private limit?: number,
         private sDate?: number,
         private eDate?: number,
-        options: { executionBudget?: ExecutionBudget; signal?: AbortSignal; deadline?: number } = {},
+        options: PineTSOptions = {},
     ) {
         // Data loading starts eagerly in the constructor. Secondary executions
         // must provide their parent's budget here, before the first provider call.
         this._inheritedExecutionBudget = options.executionBudget;
+        const explicitSession = typeof options.session === 'string' && options.session.length > 0 ? options.session : undefined;
+        this._session = explicitSession ?? tickerSession(tickerId);
+        this.tickerId = plainTickerId(tickerId);
+        if (options.marketTime) {
+            this._marketTime = new MarketTimeCache(options.marketTime);
+            const key = marketTimeCacheKey(this.tickerId ?? '', this._session, this.timeframe);
+            this._sharedMarketTimeCaches = new Map([[key, this._marketTime]]);
+        }
         this._providerLoadBudget = options.executionBudget ?? new ExecutionBudget(this._maxLoops, {
             signal: options.signal,
             deadline: options.deadline,
         });
-        this._readyPromise = this._loadData(source, tickerId, timeframe, limit, sDate, eDate);
+        this._readyPromise = this._loadData(source, this.tickerId, timeframe, limit, sDate, eDate);
         // A failed load rejects ready(), and through it run() / stream(). Until
         // one of those awaits it nobody handles the rejection, so mark it
         // handled here (a PineTS that is built and never run must not raise an
@@ -356,6 +387,7 @@ export class PineTS {
                     budget,
                     signal: budget.providerSignal,
                     deadline: budget.providerDeadline,
+                    session: this._session,
                 });
             } catch (error) {
                 if (error instanceof PineRuntimeError) throw error;
@@ -382,6 +414,7 @@ export class PineTS {
                 budget,
                 signal: budget.providerSignal,
                 deadline: budget.providerDeadline,
+                session: this._session,
             });
         }
 
@@ -394,6 +427,7 @@ export class PineTS {
             const data = await (source as IProvider).getMarketData(tickerId, timeframe, requestedLimit, sDate, eDate, {
                 signal: budget.providerSignal,
                 deadline: budget.providerDeadline,
+                session: this._session,
             });
             if (!Array.isArray(data)) throw new PineRuntimeError('Provider returned invalid market data.', 'request.provider');
             release();
@@ -402,6 +436,15 @@ export class PineTS {
         } finally {
             release();
         }
+    }
+
+    private async _loadMarketTime(keys: readonly number[]): Promise<void> {
+        if (!this._marketTime) return;
+        await this._marketTime.load({
+            tickerId: this.tickerId ?? '',
+            session: this._session,
+            timeframe: canonicalTimeframe(this.timeframe) ?? this.timeframe ?? '',
+        }, keys, this._providerLoadBudget);
     }
 
     public async ready() {
@@ -580,6 +623,8 @@ export class PineTS {
         }
         await this.ready();
         this._beginRunBudget();
+        this._usesMarketTime = detectMarketTimeUsage(transpiledFn);
+        if (this._usesMarketTime) await this._loadMarketTime(this.openTime);
         if (!periods) periods = this.data.length;
 
         const context = this._initializeContext(null as any, inputs, this._isSecondaryContext);
@@ -626,6 +671,8 @@ export class PineTS {
         await ind.resolveImports(this._importResolver, this._providerLoadBudget);
         const prepared = ind.prepare({ ...this._debugSettings, sourceMode });
         this._usesVisibleRange = prepared.usesVisibleRange;
+        this._usesMarketTime = prepared.usesMarketTime;
+        if (this._usesMarketTime) await this._loadMarketTime(this.openTime);
 
         const context = this._initializeContext(ind.source ?? null as any, prepared.inputs, this._isSecondaryContext);
         context.pineVersion = (prepared.fn as any)._pineVersion ?? null;
@@ -680,6 +727,8 @@ export class PineTS {
         await ind.resolveImports(this._importResolver, this._providerLoadBudget);
         const prepared = ind.prepare({ ...this._debugSettings, sourceMode });
         this._usesVisibleRange = prepared.usesVisibleRange;
+        this._usesMarketTime = prepared.usesMarketTime;
+        if (this._usesMarketTime) await this._loadMarketTime(this.openTime);
 
         const context = this._initializeContext(ind.source ?? null as any, prepared.inputs, this._isSecondaryContext);
         context.pineVersion = (prepared.fn as any)._pineVersion ?? null;
@@ -906,39 +955,33 @@ export class PineTS {
         const lastCandle = this.data[lastCandleIdx];
         const lastCandleOpenTime = lastCandle.openTime;
 
+        let newData: any[];
         try {
             // Fetch new data starting from the last candle's open time
-            const newData = await this.loadMarketData(provider, this.tickerId!, this.timeframe!, undefined, lastCandleOpenTime, eDate);
-
-            if (!newData || newData.length === 0) {
-                return { newCandles: 0, updatedLastCandle: false };
-            }
-
-            let updatedLastCandle = false;
-            let newCandles = 0;
-
-            // Process the fetched data
-            for (let i = 0; i < newData.length; i++) {
-                const candle = newData[i];
-
-                // Check if this candle is an update to our last candle
-                if (candle.openTime === lastCandleOpenTime) {
-                    // Update the existing last candle
-                    this._replaceCandle(lastCandleIdx, candle);
-                    updatedLastCandle = true;
-                } else if (candle.openTime > lastCandleOpenTime) {
-                    // This is a new candle, append it
-                    this._appendCandle(candle);
-                    newCandles++;
-                }
-                // Skip candles with openTime < lastCandleOpenTime (shouldn't happen)
-            }
-
-            return { newCandles, updatedLastCandle };
+            newData = await this.loadMarketData(provider, this.tickerId!, this.timeframe!, undefined, lastCandleOpenTime, eDate);
         } catch (error) {
+            if (error instanceof PineRuntimeError) throw error;
             console.error('Error updating market data:', error);
             return { newCandles: 0, updatedLastCandle: false };
         }
+        if (!newData || newData.length === 0) return { newCandles: 0, updatedLastCandle: false };
+
+        if (this._marketTime && this._usesMarketTime) {
+            await this._loadMarketTime(newData.filter((candle) => candle.openTime >= lastCandleOpenTime).map((candle) => candle.openTime));
+        }
+        let updatedLastCandle = false;
+        let newCandles = 0;
+
+        for (const candle of newData) {
+            if (candle.openTime === lastCandleOpenTime) {
+                this._replaceCandle(lastCandleIdx, candle);
+                updatedLastCandle = true;
+            } else if (candle.openTime > lastCandleOpenTime) {
+                this._appendCandle(candle);
+                newCandles++;
+            }
+        }
+        return { newCandles, updatedLastCandle };
     }
 
     /**
@@ -1256,6 +1299,13 @@ export class PineTS {
         });
 
         context.pine.syminfo = createSyminfo(this._syminfo);
+        context._session = this._session;
+        if (this._marketTime) {
+            const shared =
+                this._sharedMarketTimeCaches ??
+                new Map([[marketTimeCacheKey(this.tickerId ?? '', this._session, this.timeframe), this._marketTime]]);
+            setContextMarketTime(context, this._marketTime, shared);
+        }
         // THE CHART TYPE IS THE TICKER (single source of truth): a non-standard chart is
         // addressed by an extended ticker — `new PineTS(source, "SYM;heikinashi", …)` — so
         // the data source can distinguish the chart series from standard-data requests.

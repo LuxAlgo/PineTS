@@ -129,5 +129,6 @@ export interface PreparedScript {
     fn: Function;
     inputs: Record<string, unknown>;
     usesVisibleRange: boolean;
+    usesMarketTime: boolean;
     ltfSlices?: any[]; // request.security_lower_tf transpile-time slices
 }

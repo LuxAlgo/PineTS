@@ -10,6 +10,14 @@ permalink: /architecture/namespaces/request/
 
 This directory contains the implementation of Pine Script's `request.*` functions, primarily `request.security` for multi-timeframe analysis.
 
+`request.security()` and `request.security_lower_tf()` preserve the qualified ticker and
+chart-type suffix when dispatching to the data provider. An explicit ticker session
+overrides the chart session. A request for the same symbol inherits the chart session
+when it has no explicit session. Other symbols use the provider default. The selected
+session travels in `ProviderRequestOptions.session` and in the host's market-time
+request. The same-timeframe shortcut applies when the symbol, chart type, and effective
+session all match.
+
 ## Architecture
 
 Functions are factory functions accessing the `context`.
