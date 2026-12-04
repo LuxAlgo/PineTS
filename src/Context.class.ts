@@ -14,6 +14,7 @@ import type { AlertEvent } from './namespaces/alertEvents';
 import { PineColor } from './namespaces/color/PineColor';
 import { TimeHelper, TimeComponentHelper, EXTRACTORS } from './namespaces/Time';
 import { tradingDayOf } from './namespaces/tradingPeriod';
+import type { MarketTimeCache } from './marketData/MarketTime';
 import { Input } from './namespaces/input/input.index';
 import PineMath from './namespaces/math/math.index';
 import { PineRequest } from './namespaces/request/request.index';
@@ -167,6 +168,8 @@ export class Context {
     public marketData: any;
     public source: IProvider | any[];
     public tickerId: string;
+    public _session?: string;
+    public _marketTime?: MarketTimeCache;
     public timeframe: string = '';
     /** `//@version=` of the running Pine Script source; null for PineTS syntax. */
     public pineVersion: number | null = null;
@@ -319,6 +322,9 @@ export class Context {
                 return NaN;
             },
             get time_tradingday() {
+                const key = Series.from(_this.data.openTime).get(0);
+                const tradingDay = _this._marketTime?.tradingDay(key);
+                if (tradingDay !== undefined) return tradingDay;
                 // 00:00 UTC of the trading day holding the bar's last moment: the bar's own day on
                 // intraday and daily bars, the last day of the week on a weekly bar.
                 const closeTime = Series.from(_this.data.closeTime).get(0);

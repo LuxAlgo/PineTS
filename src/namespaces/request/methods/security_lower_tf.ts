@@ -3,7 +3,7 @@
 import { PineTS } from '../../../PineTS.class';
 import { Series } from '../../../Series';
 import { formatTimeframe, parseTimeframe, timeframeSeconds } from '../../../timeframe';
-import { plainTickerId } from '../../../tickerModifier';
+import { resolveDataset } from '../utils/resolveDataset';
 import { runSecondary } from '../utils/runSecondary';
 import { PineArrayObject, PineArrayType } from '../../array/PineArrayObject';
 import { PineTypeObject } from '../../PineTypeObject';
@@ -207,6 +207,7 @@ function detectPureBuiltinExpression(originalSource: any, context: any): Builtin
 async function buildFastBuiltinSecContext(
     context: any,
     _symbol: string,
+    session: string | undefined,
     _timeframe: string,
     _calc_bars_count: number | undefined,
     expr: BuiltinExpr,
@@ -225,7 +226,7 @@ async function buildFastBuiltinSecContext(
     // populated arrays — never call `run()`, so no transpile, no
     // iteration, no shifts, no helpers.
     const pineTS = new PineTS(context.source, _symbol, _timeframe, _calc_bars_count, effectiveSDate, secEDate,
-        { executionBudget: context.executionBudget });
+        { executionBudget: context.executionBudget, session, marketTime: context._marketTime?.source });
     pineTS.markAsSecondary(context);
     await pineTS.ready();
 
@@ -292,14 +293,7 @@ export function security_lower_tf(context: any) {
         const expressionSlot = resolveSlotValue(parsed.expression);
 
         const rawSymbol = symbolSlot instanceof Series ? symbolSlot.get(0) : symbolSlot;
-        // Empty string "" means "use chart's symbol" (Pine Script spec) — i.e. the chart's own
-        // ticker. THE CHART TYPE IS THE TICKER: on a non-standard chart it already carries the
-        // ";heikinashi" modifier, which rides through to the data source (PineTS' own providers
-        // strip it at their boundary).
-        // An encoded tickerid (ticker.new / ticker.modify with a session or adjustment) is requested
-        // as its symbol.
-        const resolvedSymbol = plainTickerId(rawSymbol === '' ? context.tickerId : rawSymbol);
-        const _symbol = typeof resolvedSymbol === 'string' && resolvedSymbol.includes(':') ? resolvedSymbol.split(':')[1] : resolvedSymbol;
+        const { tickerId: _symbol, session, sameDataset } = resolveDataset(context, rawSymbol);
         const rawTimeframe = timeframeSlot instanceof Series ? timeframeSlot.get(0) : timeframeSlot;
         // Empty string "" means "use chart's timeframe" (Pine Script spec)
         const _timeframe = rawTimeframe === '' ? context.timeframe : (typeof rawTimeframe === 'string' ? rawTimeframe : String(rawTimeframe ?? ''));
@@ -340,7 +334,7 @@ export function security_lower_tf(context: any) {
             throw new Error(`Timeframe ${_timeframe} is not lower than or equal to chart timeframe ${context.timeframe}`);
         }
 
-        if (formatTimeframe(reqTimeframe) === formatTimeframe(ctxTimeframe)) {
+        if (sameDataset && formatTimeframe(reqTimeframe) === formatTimeframe(ctxTimeframe)) {
             if (Array.isArray(_expression)) {
                 // Tuple: each element becomes a 1-element PineArrayObject
                 const arrays = _expression.map((v: any) =>
@@ -352,7 +346,7 @@ export function security_lower_tf(context: any) {
             }
         }
 
-        const cacheKey = `${_symbol}_${_timeframe}_${_expression_name}_lower`;
+        const cacheKey = `${JSON.stringify([_symbol, session, _timeframe, _expression_name])}_lower`;
 
         // Fast path: when the captured expression is a bare price/time
         // builtin Series (or a tuple of them — e.g. `[open, high, low,
@@ -375,7 +369,7 @@ export function security_lower_tf(context: any) {
                 if (builtinExpr !== null) {
                     // ── Fast path ────────────────────────────────────────
                     const fastSecContext = await buildFastBuiltinSecContext(
-                        context, _symbol, _timeframe, _calc_bars_count,
+                        context, _symbol, session, _timeframe, _calc_bars_count,
                         builtinExpr, _expression_name,
                     );
                     context.cache[cacheKey] = {
@@ -407,7 +401,7 @@ export function security_lower_tf(context: any) {
                     const secEDate = lastBarCloseTime || context.eDate || Date.now();
 
                     const pineTS = new PineTS(context.source, _symbol, _timeframe, _calc_bars_count, adjustedSDate, secEDate,
-                        { executionBudget: context.executionBudget });
+                        { executionBudget: context.executionBudget, session, marketTime: context._marketTime?.source });
                     pineTS.markAsSecondary(context);
 
                     // The call site's truncated slice (the prefix of statements
@@ -438,7 +432,7 @@ export function security_lower_tf(context: any) {
                 // is no `updateTail` for fast-path entries because no
                 // PineTS instance was constructed.
                 const refreshed = await buildFastBuiltinSecContext(
-                    context, _symbol, _timeframe, _calc_bars_count,
+                    context, _symbol, session, _timeframe, _calc_bars_count,
                     cached._fastPathArgs.builtinExpr, _expression_name,
                 );
                 cached.context = refreshed;

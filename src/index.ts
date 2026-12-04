@@ -16,7 +16,8 @@ export { FMPProvider } from './marketData/FMP/FMPProvider.class';
 export { AlpacaProvider } from './marketData/Alpaca/AlpacaProvider.class';
 
 // Provider types
-export type { IProvider, IFootprintProvider, ISymbolInfo, BaseProviderConfig, ApiKeyProviderConfig } from './marketData/IProvider';
+export type { IProvider, IFootprintProvider, ISymbolInfo, BaseProviderConfig, ApiKeyProviderConfig, ProviderRequestOptions } from './marketData/IProvider';
+export type { MarketTimeRequest, MarketTimeRange, MarketTradingDay, MarketTimePeriod, MarketTimeCoverage, MarketTimeSnapshot, MarketTimeSource } from './marketData/MarketTime';
 export { hasFootprintData } from './marketData/IProvider';
 export type { Kline, FootprintBar, FootprintLevel, PeriodType } from './marketData/types';
 export { computeNextPeriodStart, localTimeToUTC, computeSessionClose, TIMEFRAME_SECONDS, TIMEFRAME_PERIOD_INFO } from './marketData/types';

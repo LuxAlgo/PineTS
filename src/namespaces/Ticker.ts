@@ -44,9 +44,9 @@ function splitChartType(tickerId: string): { base: string; chartType: string | n
  *
  * SESSION / ADJUSTMENT modifiers (`ticker.new` / `ticker.modify` / `ticker.inherit`)
  * produce TradingView's encoded form `={"adjustment":"…","session":"…","symbol":"…"}`,
- * so the strings match TradingView's. The data sources don't honor them:
- * `request.security` and the providers decode the symbol and serve the
- * standard session. Combined with a chart-type modifier, the chart type
+ * so the strings match TradingView's. The request functions pass an explicit
+ * session to the provider; bundled providers use their default sessions.
+ * Combined with a chart-type modifier, the chart type
  * stays a `;heikinashi` suffix after the encoded id (TradingView nests both
  * in one encoded object).
  */
@@ -69,8 +69,7 @@ export class Ticker {
      * `from_tickerid`. The CHART-TYPE modifier is honored: inheriting from a
      * `";heikinashi"` ticker (e.g. `syminfo.tickerid` on a Heikin-Ashi chart)
      * yields `"symbol;heikinashi"`, so the derived request keeps the chart type.
-     * The other modifier kinds (session, currency, adjustment) can't be honored
-     * without a TV datafeed and are dropped, as before.
+     * A session modifier is forwarded to data sources that serve session-specific candles.
      */
     inherit(_from_tickerid: any, symbol: any): string {
         const { base, chartType } = splitChartType(this._coerce(_from_tickerid));
@@ -108,8 +107,9 @@ export class Ticker {
     }
 
     /**
-     * Apply session / adjustment arguments to `modifiers` as TradingView encodes them:
-     * `session.regular` and `backadjustment.off` remove the key, `backadjustment.on` is
+     * Apply session / adjustment arguments as TradingView encodes them. With host session
+     * selection, `session.regular` stays explicit so it can override the chart session.
+     * `backadjustment.off` removes the key, `backadjustment.on` is
      * `"default"`, `settlement_as_close.on/off` are `true` / `false`, and `inherit` or an
      * omitted argument keeps the current value.
      */
@@ -120,7 +120,7 @@ export class Ticker {
             return s === '' ? undefined : s;
         };
         const session = opt(a.session);
-        if (session === 'regular') delete m.session;
+        if (session === 'regular' && this.context._session === undefined && !this.context._marketTime) delete m.session;
         else if (session !== undefined) m.session = session;
         const adjustment = opt(a.adjustment);
         if (adjustment !== undefined) m.adjustment = adjustment;

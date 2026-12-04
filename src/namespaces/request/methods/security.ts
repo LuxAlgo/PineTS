@@ -2,11 +2,11 @@
 
 import { PineTS } from '../../../PineTS.class';
 import { Series } from '../../../Series';
-import { plainTickerId, splitTickerModifier, withTickerModifier } from '../../../tickerModifier';
 import { formatTimeframe, parseTimeframe, timeframeSeconds } from '../../../timeframe';
 import { findSecContextIdx } from '../utils/findSecContextIdx';
 import { findLTFContextIdx } from '../utils/findLTFContextIdx';
 import { runSecondary } from '../utils/runSecondary';
+import { resolveDataset } from '../utils/resolveDataset';
 import { parseArgsForPineParams } from '../../utils';
 import { trackRequestContext, MAX_CALC_BARS } from '../../limits';
 import { PineRuntimeError } from '../../../errors/PineRuntimeError';
@@ -129,23 +129,8 @@ export function security(context: any) {
         const gapsSlot = resolveSlotValue(parsed.gaps);
         const lookaheadSlot = resolveSlotValue(parsed.lookahead);
 
-        // Strip exchange prefix (e.g. "BINANCE:BTCUSDC" → "BTCUSDC") so the
-        // provider receives a clean ticker when creating a secondary context. A
-        // chart-type modifier suffix (";heikinashi") is NOT stripped here — it rides
-        // through to the data source (an embedding host honors it; PineTS' own
-        // providers strip it at their boundary).
         const rawSymbol = symbolSlot instanceof Series ? symbolSlot.get(0) : symbolSlot;
-        // THE CHART TYPE IS THE TICKER: on a non-standard chart the context's own ticker is
-        // extended ("SYM;heikinashi"), so the chart's modifier is parsed straight off it.
-        const ctxNoPrefix = typeof context.tickerId === 'string' && context.tickerId.includes(':') ? context.tickerId.split(':')[1] : context.tickerId;
-        const ctxParts = typeof ctxNoPrefix === 'string' ? splitTickerModifier(ctxNoPrefix) : { symbol: ctxNoPrefix, modifier: null };
-        const chartModifier = ctxParts.modifier === 'standard' ? null : ctxParts.modifier;
-        // Empty string "" means "use chart's symbol" (Pine Script spec) — i.e. the chart's own
-        // ticker, modifier included.
-        // An encoded tickerid (ticker.new / ticker.modify with a session or adjustment) is requested
-        // as its symbol.
-        const resolvedSymbol = plainTickerId(rawSymbol === '' ? context.tickerId : rawSymbol);
-        const _symbol = typeof resolvedSymbol === 'string' && resolvedSymbol.includes(':') ? resolvedSymbol.split(':')[1] : resolvedSymbol;
+        const { tickerId: _symbol, session, sameDataset } = resolveDataset(context, rawSymbol);
         const rawTimeframe = timeframeSlot instanceof Series ? timeframeSlot.get(0) : timeframeSlot;
         // Empty string "" means "use chart's timeframe" (Pine Script spec)
         const _timeframe = rawTimeframe === '' ? context.timeframe : (typeof rawTimeframe === 'string' ? rawTimeframe : String(rawTimeframe ?? ''));
@@ -186,23 +171,9 @@ export function security(context: any) {
         const ctxSeconds = timeframeSeconds(ctxTimeframe);
         const reqSeconds = timeframeSeconds(reqTimeframe);
 
-        // Same-timeframe shortcut is only valid when the requested symbol is the
-        // chart's symbol — at that point the secondary would just re-evaluate the
-        // same data. If the symbol differs, the shortcut would return the chart's
-        // expression verbatim (e.g. BTC close) for a request meant to fetch a
-        // different ticker (e.g. ETH close). Fall through to the secondary-context
-        // path (line ~280+) which builds a fresh PineTS instance for `_symbol`.
-        // "Same" is also CHART-TYPE aware: the chart's data is its chart-typed view,
-        // so on a Heikin-Ashi chart only "SYM;heikinashi" is the same series — a plain
-        // "SYM" (e.g. via ticker.standard()) must fetch STANDARD data through a
-        // secondary context, and vice versa on a standard chart.
-        const reqParts = typeof _symbol === 'string' ? splitTickerModifier(_symbol) : { symbol: _symbol, modifier: null };
-        const reqModifier = reqParts.modifier === 'standard' ? null : reqParts.modifier; // ";standard" ≡ no modifier
-        const isSameSymbol = !_symbol || _symbol === '' || (reqParts.symbol === ctxParts.symbol && reqModifier === chartModifier);
-
         // Same length is not enough: "7D" bars follow the yearly day grid, "W" bars start on Mondays.
         const isSameTimeframe = formatTimeframe(ctxTimeframe) === formatTimeframe(reqTimeframe);
-        if (isSameTimeframe && isSameSymbol) {
+        if (isSameTimeframe && sameDataset) {
             // Resolve any helper objects (TimeComponentHelper, NAHelper, Series, etc.)
             // in the expression that haven't been extracted to their primitive values yet.
             const resolved = resolveExprValue(_expression);
@@ -221,8 +192,8 @@ export function security(context: any) {
         // are historical even the last one, so isRealtime stays false.
         const isRealtime = context.idx === context.length - 1 && myCloseTime > Date.now();
 
-        // Cache key must be unique per symbol+timeframe+expression to avoid collisions
-        const cacheKey = `${_symbol}_${_timeframe}_${_expression_name}`;
+        // The same call site can switch datasets as its symbol or session changes.
+        const cacheKey = JSON.stringify([_symbol, session, _timeframe, _expression_name]);
         // Cache key for tracking previous bar index (for gaps detection)
         const gapCacheKey = `${cacheKey}_prevIdx`;
 
@@ -326,7 +297,7 @@ export function security(context: any) {
         // Pass calc_bars_count as `periods` so the secondary fetches that many bars
         // ending at secEDate — gives the script the historical depth it asked for.
         const pineTS = new PineTS(context.source, _symbol, _timeframe, _calc_bars_count, adjustedSDate, secEDate,
-            { executionBudget: context.executionBudget });
+            { executionBudget: context.executionBudget, session, marketTime: context._marketTime?.source });
 
         // Mark as secondary context to prevent infinite recursion
         pineTS.markAsSecondary(context);

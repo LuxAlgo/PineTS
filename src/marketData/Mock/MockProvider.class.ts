@@ -229,6 +229,7 @@ export class MockProvider extends BaseProvider<MockProviderConfig> {
      * @returns Promise<Kline[]> - Array of candle data
      */
     protected async _getMarketDataNative(tickerId: string, timeframe: string, limit?: number, sDate?: number, eDate?: number): Promise<Kline[]> {
+        tickerId = tickerId.replace(/^BINANCE:/, '');
         try {
             // Normalize timeframe
             const normalizedTimeframe = this.normalizeTimeframe(timeframe);
@@ -296,7 +297,7 @@ export class MockProvider extends BaseProvider<MockProviderConfig> {
      * @returns Promise<ISymbolInfo> - Symbol information
      */
     async getSymbolInfo(tickerId: string): Promise<ISymbolInfo> {
-        tickerId = stripTickerModifier(tickerId); // chart-type modifiers never reach a provider
+        tickerId = stripTickerModifier(tickerId).replace(/^BINANCE:/, '');
         try {
             // tickerId comes in as "BTCUSDT" or "BTCUSDT.P"
             // We keep it EXACTLY as is for ticker field (Pine Script includes .P)
