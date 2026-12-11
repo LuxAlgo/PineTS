@@ -4,7 +4,7 @@
 import * as walk from 'acorn-walk';
 import ScopeManager from '../analysis/ScopeManager';
 import { ASTFactory, CONTEXT_NAME } from '../utils/ASTFactory';
-import { NAMESPACES_LIKE, FACTORY_METHODS, VAR_INIT_MUTATING_METHODS } from '../settings';
+import { NAMESPACES_LIKE } from '../settings';
 import {
     transformIdentifier,
     transformCallExpression,
@@ -573,10 +573,27 @@ export function walkInitExpression(expr: any, scopeManager: ScopeManager): void 
     );
 }
 
+/**
+ * True when a `var` / `varip` initializer is side-effect-free (literals, plain identifiers,
+ * or unary `+`/`-`/`!` over them) and can keep the single-call `$.initVar(...)` fast path
+ * without wrapping in an `if (!slot)` guard.
+ */
+function isTrivialVarInit(node: any): boolean {
+    if (!node) return true;
+    if (node.type === 'Literal' || node.type === 'Identifier') return true;
+    if (node.type === 'UnaryExpression' && (node.operator === '-' || node.operator === '+' || node.operator === '!')) {
+        return isTrivialVarInit(node.argument);
+    }
+    return false;
+}
+
 export function transformVariableDeclaration(varNode: any, scopeManager: ScopeManager): void {
     if (varNode._skipTransformation) return;
 
-    varNode.declarations.forEach((decl: any) => {
+    const declarations = varNode.declarations;
+    declarations.forEach((decl: any) => {
+        const wasTrivialInit = isTrivialVarInit(decl.init);
+
         // Tag `name = input.*(…)` / `name = input(…)` with the assigned
         // variable name, BEFORE any rename, so transformCallExpression can
         // inject it as a `{ __varId }` sentinel on the input call. This is the
@@ -677,90 +694,59 @@ export function transformVariableDeclaration(varNode: any, scopeManager: ScopeMa
             decl.init.type === 'MemberExpression' &&
             decl.init.computed;
 
-        // Transform identifiers in the init expression
-        if (decl.init && !isArrowFunction && !isArrayPatternVar) {
-            // Check if initialization is a namespace function call
-            if (
-                decl.init.type === 'CallExpression' &&
-                decl.init.callee.type === 'MemberExpression' &&
-                decl.init.callee.object &&
-                decl.init.callee.object.type === 'Identifier' &&
-                scopeManager.isContextBound(decl.init.callee.object.name)
-            ) {
-                // Transform the function call arguments
-                transformCallExpression(decl.init, scopeManager);
-            } else {
-                walkInitExpression(decl.init, scopeManager);
-            }
+        // Capture hoisted temp_* / $.param(...) statements from `decl.init` in their own
+        // frame so non-trivial `var`/`varip` initializers can be placed inside `if (!slot)`
+        // and evaluated strictly once on first entry rather than on every bar.
+        const shouldCaptureVarHoisting = kind === 'var' && Boolean(decl.init) && !isArrowFunction && !isArrayPatternVar;
+        let initHoistedStmts: any[] = [];
+        if (shouldCaptureVarHoisting) {
+            scopeManager.enterHoistingScope();
         }
 
-        restoreDeclared();
+        let isArrayInit = false;
+        try {
+            // Transform identifiers in the init expression
+            if (decl.init && !isArrowFunction && !isArrayPatternVar) {
+                // Check if initialization is a namespace function call
+                if (
+                    decl.init.type === 'CallExpression' &&
+                    decl.init.callee.type === 'MemberExpression' &&
+                    decl.init.callee.object &&
+                    decl.init.callee.object.type === 'Identifier' &&
+                    scopeManager.isContextBound(decl.init.callee.object.name)
+                ) {
+                    // Transform the function call arguments
+                    transformCallExpression(decl.init, scopeManager);
+                } else {
+                    walkInitExpression(decl.init, scopeManager);
+                }
+            }
+
+            restoreDeclared();
+
+            // Check if initialization is from array access
+            isArrayInit =
+                !isArrayPatternVar &&
+                decl.init &&
+                decl.init.type === 'MemberExpression' &&
+                decl.init.computed &&
+                decl.init.property &&
+                (decl.init.property.type === 'Literal' || decl.init.property.type === 'MemberExpression');
+
+            if (decl.init?.property?.type === 'MemberExpression') {
+                if (!decl.init.property._indexTransformed) {
+                    transformArrayIndex(decl.init.property, scopeManager);
+                    decl.init.property._indexTransformed = true;
+                }
+            }
+        } finally {
+            if (shouldCaptureVarHoisting) {
+                initHoistedStmts = scopeManager.exitHoistingScope();
+            }
+        }
 
         // Create the target variable reference using ASTFactory
         const targetVarRef = createScopedVariableReference(decl.id.name, scopeManager);
-
-        // Check if initialization is from array access
-        const isArrayInit =
-            !isArrayPatternVar &&
-            decl.init &&
-            decl.init.type === 'MemberExpression' &&
-            decl.init.computed &&
-            decl.init.property &&
-            (decl.init.property.type === 'Literal' || decl.init.property.type === 'MemberExpression');
-
-        if (decl.init?.property?.type === 'MemberExpression') {
-            if (!decl.init.property._indexTransformed) {
-                transformArrayIndex(decl.init.property, scopeManager);
-                decl.init.property._indexTransformed = true;
-            }
-        }
-
-        // For `var` declarations, wrap any hoisted factory method calls in arrow
-        // functions so they are only evaluated on bar 0 (deferred via initVar thunk).
-        // This prevents side effects (e.g. line.new() creating orphan objects) from
-        // firing on every bar when the result is discarded by initVar on bars 1+.
-        if (kind === 'var') {
-            const hoistingScope = scopeManager.getCurrentHoistingScope();
-            if (hoistingScope) {
-                for (const stmt of hoistingScope) {
-                    if (stmt.type !== 'VariableDeclaration') continue;
-                    for (const d of stmt.declarations) {
-                        if (!d.init || d.init.type !== 'CallExpression') continue;
-                        const callee = d.init.callee;
-                        if (callee?.type !== 'MemberExpression') continue;
-
-                        let namespaceName: string | undefined;
-                        const methodName = callee.property?.name;
-
-                        // Match untransformed form: line.new(...)
-                        // callee = MemberExpression(Identifier('line'), Identifier('new'))
-                        if (callee.object?.type === 'Identifier') {
-                            namespaceName = callee.object.name;
-                        }
-                        // Match transformed form: $.pine.line.new(...)
-                        // callee = MemberExpression(MemberExpression(..., 'line'), Identifier('new'))
-                        else if (callee.object?.type === 'MemberExpression' && callee.object.property?.name) {
-                            namespaceName = callee.object.property.name;
-                        }
-
-                        if (namespaceName && methodName) {
-                            const methodPath = `${namespaceName}.${methodName}`;
-                            const isWholeInitializer = decl.init?.type === 'Identifier' && decl.init.name === d.id?.name;
-                            if (FACTORY_METHODS.includes(methodPath) || (isWholeInitializer && VAR_INIT_MUTATING_METHODS.includes(methodPath))) {
-                                // Wrap: `const temp = call(...)` → `const temp = () => call(...)`
-                                d.init = {
-                                    type: 'ArrowFunctionExpression',
-                                    params: [],
-                                    body: d.init,
-                                    expression: true,
-                                    async: false,
-                                };
-                            }
-                        }
-                    }
-                }
-            }
-        }
 
         // Prepare right side
         let rightSide;
@@ -892,8 +878,32 @@ export function transformVariableDeclaration(varNode: any, scopeManager: ScopeMa
             scopeManager.popScope();
         }
 
-        // Replace the original node with the transformed assignment
-        Object.assign(varNode, assignmentExpr);
+        // Replace the original node with the transformed assignment (or guarded lazy init).
+        // Pine evaluates `var`/`varip` initializers strictly once on first entry; on later
+        // bars, `PineTS` shiftVariables already carries initialized `Series` slots forward.
+        if (shouldCaptureVarHoisting && (initHoistedStmts.length > 0 || !wasTrivialInit)) {
+            // Create a fresh MemberExpression node so downstream passes never share AST nodes.
+            const guardVarRef = createScopedVariableReference(decl.id.name, scopeManager);
+            const guardedInit = {
+                type: 'IfStatement',
+                test: {
+                    type: 'UnaryExpression',
+                    operator: '!',
+                    prefix: true,
+                    argument: guardVarRef,
+                },
+                consequent: {
+                    type: 'BlockStatement',
+                    body: [...initHoistedStmts, assignmentExpr],
+                },
+                alternate: null,
+            };
+            delete varNode.declarations;
+            delete varNode.kind;
+            Object.assign(varNode, guardedInit);
+        } else {
+            Object.assign(varNode, assignmentExpr);
+        }
     });
 }
 
