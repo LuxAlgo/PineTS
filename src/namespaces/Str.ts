@@ -28,6 +28,23 @@ function argsByName(args: any[], names: string[]): Record<string, any> {
 // Named number formats of str.format placeholders ({0,number,integer}, …), as DecimalFormat patterns.
 const MESSAGE_NUMBER_FORMATS: Record<string, string> = { '': '#,##0.###', integer: '#,##0', percent: '#,##0%', currency: '$#,##0.00' };
 
+// Named date/time formats of str.format placeholders ({0,date,short|medium|long|full}, {0,time,…}),
+// matching Java's US-locale MessageFormat / DateFormat presets in UTC (as TradingView runs str.format).
+const MESSAGE_DATE_FORMATS: Record<string, string> = {
+    '': 'MMM d, yyyy',
+    short: 'M/d/yy',
+    medium: 'MMM d, yyyy',
+    long: 'MMMM d, yyyy',
+    full: 'EEEE, MMMM d, yyyy',
+};
+const MESSAGE_TIME_FORMATS: Record<string, string> = {
+    '': 'h:mm:ss a',
+    short: 'h:mm a',
+    medium: 'h:mm:ss a',
+    long: 'h:mm:ss a z',
+    full: 'h:mm:ss a zzzz',
+};
+
 const isNa = (v: any) => v === null || v === undefined || (typeof v === 'number' && Number.isNaN(v));
 
 // An na string is the empty string: `str.length(string(na))` is 0, `"a" + string(na)` is "a".
@@ -268,9 +285,10 @@ export class Str {
 
     /**
      * Java MessageFormat, as TradingView runs it: `{0}`, `{0,number}`,
-     * `{0,number,integer|percent|currency|<pattern>}`, `''` for a quote and `'...'` for literal
+     * `{0,number,integer|percent|currency|<pattern>}`, `{0,date,short|medium|long|full|<pattern>}`,
+     * `{0,time,short|medium|long|full|<pattern>}`, `''` for a quote and `'...'` for literal
      * text. A placeholder without an argument stays `{n}`; a malformed placeholder is a runtime
-     * error with Java's message. Date, time and choice placeholders are left as written.
+     * error with Java's message. Choice placeholders are left as written.
      */
     format(message: string, ...args: any[]) {
         const pattern = this.bounded(message, 'str.format');
@@ -339,14 +357,19 @@ export class Str {
         const n = Number(index);
         if (n < 0) throw new Error(`negative argument number: ${index}`);
         const kind = type.trim().toLowerCase();
-        if (kind !== '' && kind !== 'number') {
-            if (kind === 'date' || kind === 'time' || kind === 'choice') return raw;
+        if (kind !== '' && kind !== 'number' && kind !== 'date' && kind !== 'time') {
+            if (kind === 'choice') return raw;
             throw new Error(`unknown format type: ${type}`);
         }
         if (n >= args.length || args[n] === undefined) return `{${n}}`;
         const val = args[n];
         if (kind === '' || typeof val !== 'number') return messageArgument(val, maxLength, (work, bytes) => this.charge(work, bytes, 'str.format'));
         if (Number.isNaN(val)) return 'NaN';
+        if (kind === 'date' || kind === 'time') {
+            const presets = kind === 'date' ? MESSAGE_DATE_FORMATS : MESSAGE_TIME_FORMATS;
+            const datePattern = presets[style.trim().toLowerCase()] ?? style;
+            return formatTime(val, datePattern, 'UTC');
+        }
         return formatNumberPattern(val, MESSAGE_NUMBER_FORMATS[style.trim().toLowerCase()] ?? style, 'halfEven');
     }
 }
