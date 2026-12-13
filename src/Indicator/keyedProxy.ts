@@ -92,8 +92,8 @@ export function buildKeyedProxy(
             if (!entry) {
                 throw new Error(`[${label}] unknown ${keyNoun} "${prop}". Known: ${[...entryByKey.keys()].join(', ') || '(none)'}`);
             }
-            validate(entry, value, label);
-            target[entry.key] = value; // store under canonical key
+            const coerced = validate(entry, value, label);
+            target[entry.key] = coerced; // store under canonical key
             onSet?.(entry.key);
             return true;
         },
@@ -112,9 +112,11 @@ export function buildKeyedProxy(
 }
 
 /**
- * Per-entry write validation. Throws on any rule violation.
+ * Per-entry write validation. Returns the validated (and, when a TradingView
+ * namespace-prefixed constant like `"line.style_dashed"` matches a bare option
+ * `"style_dashed"`, normalized) value. Throws on any rule violation.
  */
-export function validate(entry: KeyedSchemaEntry, value: unknown, label: string): void {
+export function validate(entry: KeyedSchemaEntry, value: unknown, label: string): unknown {
     const k = entry.key;
 
     // Type gate
@@ -150,20 +152,36 @@ export function validate(entry: KeyedSchemaEntry, value: unknown, label: string)
             break;
     }
 
-    // options whitelist
-    if (entry.options && !entry.options.some((opt) => optionEquals(opt, value))) {
-        throw new RangeError(`[${label}] "${k}" value ${describe(value)} is not one of: ${entry.options.map(describe).join(', ')}`);
+    // options whitelist (also accepts TradingView namespace-qualified constants such as
+    // "line.style_dashed" / "size.small" / "position.top_right" when the evaluated option
+    // list holds the bare constant "style_dashed" / "small" / "top_right").
+    let resolved: unknown = value;
+    if (entry.options && !entry.options.some((opt) => optionEquals(opt, resolved))) {
+        let matched: unknown = undefined;
+        if (typeof resolved === 'string') {
+            const dot = resolved.lastIndexOf('.');
+            if (dot > 0 && dot < resolved.length - 1) {
+                const bare = resolved.slice(dot + 1);
+                matched = entry.options.find((opt) => optionEquals(opt, bare));
+            }
+        }
+        if (matched !== undefined) {
+            resolved = matched;
+        } else {
+            throw new RangeError(`[${label}] "${k}" value ${describe(value)} is not one of: ${entry.options.map(describe).join(', ')}`);
+        }
     }
 
     // Numeric bounds
-    if (typeof value === 'number') {
-        if (typeof entry.minval === 'number' && value < entry.minval) {
-            throw new RangeError(`[${label}] "${k}" value ${value} is below minval ${entry.minval}`);
+    if (typeof resolved === 'number') {
+        if (typeof entry.minval === 'number' && resolved < entry.minval) {
+            throw new RangeError(`[${label}] "${k}" value ${resolved} is below minval ${entry.minval}`);
         }
-        if (typeof entry.maxval === 'number' && value > entry.maxval) {
-            throw new RangeError(`[${label}] "${k}" value ${value} is above maxval ${entry.maxval}`);
+        if (typeof entry.maxval === 'number' && resolved > entry.maxval) {
+            throw new RangeError(`[${label}] "${k}" value ${resolved} is above maxval ${entry.maxval}`);
         }
     }
+    return resolved;
 }
 
 function optionEquals(a: unknown, b: unknown): boolean {

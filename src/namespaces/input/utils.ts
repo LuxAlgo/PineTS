@@ -105,7 +105,7 @@ export function resolveInput(context: any, options: Partial<InputOptions>, type:
         } else {
             declaredType = type;
         }
-        validate({
+        return validate({
             key,
             type: declaredType,
             defval: options.defval,
@@ -113,7 +113,6 @@ export function resolveInput(context: any, options: Partial<InputOptions>, type:
             minval: options.minval,
             maxval: options.maxval,
         }, value, 'input');
-        return value;
     }
     return options.defval;
 }
