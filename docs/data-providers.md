@@ -310,6 +310,8 @@ const pine3 = new PineTS(alpaca, 'MSFT', '60', 500);
 
 ## Custom Data
 
+[Inspect a Pine plot against its input candles](candle-inspector.md) with a browser example that uses no external data feed.
+
 You can bypass providers entirely by passing your own OHLCV data array:
 
 ```typescript
