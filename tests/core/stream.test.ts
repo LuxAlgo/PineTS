@@ -191,4 +191,25 @@ describe('Stream API', () => {
             }, 3000);
         });
     });
+
+    it('should default pageSize to the loaded history when it is omitted before ready()', async () => {
+        const pineTS = new PineTS(Provider.Mock, 'BTCUSDC', '60', null, new Date('2024-01-01').getTime(), new Date('2024-01-10').getTime());
+
+        const indicator = (context: any) => {
+            const { close } = context.data;
+            return { close };
+        };
+
+        const firstPage: any = await new Promise((resolve, reject) => {
+            const evt = pineTS.stream(indicator, { live: false, sourceMode: 'trustedJavaScript' });
+            evt.on('data', (ctx: any) => {
+                evt.stop();
+                resolve(ctx);
+            });
+            evt.on('error', reject);
+            setTimeout(() => reject(new Error('stream emitted no page within 5s')), 5000);
+        });
+
+        expect(firstPage.result.close?.length ?? 0).toBe(firstPage.marketData.length);
+    }, 20000);
 });

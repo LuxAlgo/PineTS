@@ -463,7 +463,6 @@ export class PineTS {
         options: { pageSize?: number; live?: boolean; interval?: number; sourceMode?: SourceMode } = {},
     ): { on: (event: 'data' | 'error' | 'warning' | 'alert', callback: Function) => void; stop: () => void } {
         const { live = true, interval = 1000 } = options;
-        const pageSize = options.pageSize || this.data.length; // Default pageSize to full data if not provided
 
         const ind = Indicator.from(pineTSCode as any);
         this._currentIndicator = ind;
@@ -503,7 +502,7 @@ export class PineTS {
 
                 // Pass undefined for periods to include all data
                 // We use the generator version directly to control enableLiveStream
-                const iterator = this._runPaginated(ind, undefined, pageSize, enableLiveStream, options.sourceMode ?? 'nativePine');
+                const iterator = this._runPaginated(ind, undefined, options.pageSize, enableLiveStream, options.sourceMode ?? 'nativePine');
 
                 for await (const ctx of iterator) {
                     if (stopped) break;
@@ -669,13 +668,14 @@ export class PineTS {
     private async *_runPaginated(
         ind: Indicator,
         periods: number | undefined,
-        pageSize: number,
+        pageSize: number | undefined,
         enableLiveStream: boolean = false,
         sourceMode: SourceMode = 'nativePine',
     ): AsyncGenerator<Context> {
         await this.ready();
         this._beginRunBudget();
         if (!periods) periods = this.data.length;
+        if (!pageSize) pageSize = this.data.length;
 
         await ind.resolveImports(this._importResolver, this._providerLoadBudget);
         const prepared = ind.prepare({ ...this._debugSettings, sourceMode });
