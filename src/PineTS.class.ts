@@ -318,23 +318,42 @@ export class PineTS {
         //this._periods = marketData.length;
         this.data = marketData;
 
-        const _open = marketData.map((d) => d.open);
-        const _close = marketData.map((d) => d.close);
-        const _high = marketData.map((d) => d.high);
-        const _low = marketData.map((d) => d.low);
-        const _volume = marketData.map((d) => d.volume);
-        const _hlc3 = marketData.map((d) => (d.high + d.low + d.close) / 3);
-        const _hl2 = marketData.map((d) => (d.high + d.low) / 2);
-        const _ohlc4 = marketData.map((d) => (d.high + d.low + d.open + d.close) / 4);
-        const _hlcc4 = marketData.map((d) => (d.high + d.low + d.close + d.close) / 4);
-        const _openTime = marketData.map((d) => d.openTime);
+        // Single-pass extraction of all 11 bar arrays (replaces 11 separate .map() passes).
+        const n = marketData.length;
+        const _open = new Array<number>(n);
+        const _close = new Array<number>(n);
+        const _high = new Array<number>(n);
+        const _low = new Array<number>(n);
+        const _volume = new Array<number>(n);
+        const _hlc3 = new Array<number>(n);
+        const _hl2 = new Array<number>(n);
+        const _ohlc4 = new Array<number>(n);
+        const _hlcc4 = new Array<number>(n);
+        const _openTime = new Array<number>(n);
+        const _closeTime = new Array<number>(n);
         // Providers should supply closeTime as session close time (TV convention).
         // Safety-net for array-based data or providers that omit closeTime:
         // estimate as openTime + timeframe duration (accurate for 24/7 crypto).
         const tfDurationMs = getTimeframeDurationMs(this.timeframe);
-        const _closeTime = marketData.map((d) =>
-            d.closeTime != null ? d.closeTime : d.openTime + tfDurationMs
-        );
+        for (let i = 0; i < n; i++) {
+            const d = marketData[i];
+            const o = d.open;
+            const h = d.high;
+            const l = d.low;
+            const c = d.close;
+            _open[i] = o;
+            _close[i] = c;
+            _high[i] = h;
+            _low[i] = l;
+            _volume[i] = d.volume;
+            _hl2[i] = (h + l) / 2;
+            _hlc3[i] = (h + l + c) / 3;
+            _ohlc4[i] = (h + l + o + c) / 4;
+            _hlcc4[i] = (h + l + c + c) / 4;
+            const ot = d.openTime;
+            _openTime[i] = ot;
+            _closeTime[i] = d.closeTime != null ? d.closeTime : ot + tfDurationMs;
+        }
 
         this.open = _open;
         this.close = _close;
