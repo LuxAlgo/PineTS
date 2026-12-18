@@ -546,13 +546,40 @@ export class Core {
     }
 
     Type(definition: Record<string, string | [string, any]>, typeName?: string) {
+        const ctx = this.context;
+        const pineVersion = ctx?.pineVersion;
+
+        // Fast path: reuse cached UDT descriptor when `typeName` is supplied (same type
+        // re-declared on every bar inside the per-bar body). Updates any defaults in place
+        // so dynamic default expressions stay exact while avoiding Object.keys / closure /
+        // Set / regex churn on every bar.
+        if (typeName && ctx) {
+            const cache: Map<string, any> = (ctx._typeCache ??= new Map());
+            const cached = cache.get(typeName);
+            if (cached) {
+                const keys: string[] = cached._definitionKeys;
+                const defs: Record<string, any> = cached._fieldDefaults;
+                const defIndices: number[] = cached._defaultIndices;
+                for (let i = 0; i < defIndices.length; i++) {
+                    const k = keys[defIndices[i]];
+                    let val: any = definition[k];
+                    if (val instanceof Series) val = val.data;
+                    if (Array.isArray(val)) defs[k] = val[1];
+                }
+                return cached;
+            }
+        }
+
         // Extract field names, types, and defaults from definition.
         // Fields can be either 'type' (no default) or ['type', defaultValue].
         const definitionKeys = Object.keys(definition);
+        const keyCount = definitionKeys.length;
         const fieldTypes: Record<string, string> = {};
         const fieldDefaults: Record<string, any> = {};
-        const pineVersion = this.context?.pineVersion;
-        for (const key of definitionKeys) {
+        const defaultIndices: number[] = [];
+        let anonKey = typeName ? '' : '';
+        for (let i = 0; i < keyCount; i++) {
+            const key = definitionKeys[i];
             let val: any = definition[key];
             // $.param() wraps ['type', default] arrays in Series — unwrap them
             // so we can detect the [type, default] structure.
@@ -562,10 +589,40 @@ export class Core {
             if (Array.isArray(val)) {
                 fieldTypes[key] = val[0];
                 fieldDefaults[key] = val[1];
+                defaultIndices.push(i);
             } else {
                 fieldTypes[key] = val;
                 // No default — field is na (undefined) when not provided
             }
+            if (!typeName && ctx) {
+                anonKey += `${key}:${fieldTypes[key] ?? ''}${key in fieldDefaults ? '=' : ''}\0`;
+            }
+        }
+
+        if (!typeName && ctx) {
+            const anonCache: Map<string, any> = (ctx._anonTypeCache ??= new Map());
+            const cached = anonCache.get(anonKey);
+            if (cached) {
+                const defs: Record<string, any> = cached._fieldDefaults;
+                for (let i = 0; i < defaultIndices.length; i++) {
+                    const k = definitionKeys[defaultIndices[i]];
+                    defs[k] = fieldDefaults[k];
+                }
+                return cached;
+            }
+        }
+
+        // Precompute field-type flags and key lookup Set once per UDT definition instead
+        // of running regexes and Array.includes on every `MyType.new(...)` call.
+        const fieldKeySet = new Set(definitionKeys);
+        const isStringField: boolean[] = new Array(keyCount);
+        const isBoolField: boolean[] = new Array(keyCount);
+        const hasDefaultField: boolean[] = new Array(keyCount);
+        for (let i = 0; i < keyCount; i++) {
+            const ft = fieldTypes[definitionKeys[i]] ?? '';
+            isStringField[i] = /(^|\s)string$/.test(ft);
+            isBoolField[i] = pineVersion >= 6 && /(^|\s)bool$/.test(ft);
+            hasDefaultField[i] = definitionKeys[i] in fieldDefaults;
         }
 
         const UDT: any = {
@@ -576,16 +633,11 @@ export class Core {
                 // Map positional args to field names, applying defaults for missing args
                 const mappedArgs: Record<string, any> = {};
 
-                // Detect a trailing named-args object. The transpiler turns
-                //   MyType.new(p1, p2, named1 = v1, named2 = v2)
-                // into
-                //   MyType.new(p1, p2, { named1: v1, named2: v2 })
-                // The named-args object is always the LAST positional, so check
-                // args[args.length - 1] — not args[0]. Pure-named calls (length 1)
-                // and mixed positional+named calls are both handled by this rule.
+                // Detect a trailing named-args object without slicing `args`.
                 let namedArgs: Record<string, any> | null = null;
-                if (args.length > 0) {
-                    const last = args[args.length - 1];
+                let argLen = args.length;
+                if (argLen > 0) {
+                    const last = args[argLen - 1];
                     if (
                         last &&
                         typeof last === 'object' &&
@@ -593,21 +645,23 @@ export class Core {
                         !Array.isArray(last) &&
                         !(last instanceof PineTypeObject)
                     ) {
-                        const keys = Object.keys(last);
-                        if (keys.length > 0 && keys.some((k) => definitionKeys.includes(k))) {
-                            namedArgs = last;
-                            args = args.slice(0, -1);
+                        for (const k in last) {
+                            if (Object.prototype.hasOwnProperty.call(last, k) && fieldKeySet.has(k)) {
+                                namedArgs = last;
+                                argLen -= 1;
+                                break;
+                            }
                         }
                     }
                 }
 
-                for (let i = 0; i < definitionKeys.length; i++) {
+                for (let i = 0; i < keyCount; i++) {
                     const key = definitionKeys[i];
-                    if (namedArgs && key in namedArgs) {
+                    if (namedArgs !== null && key in namedArgs) {
                         mappedArgs[key] = namedArgs[key];
-                    } else if (i < args.length) {
+                    } else if (i < argLen) {
                         mappedArgs[key] = args[i];
-                    } else if (key in fieldDefaults) {
+                    } else if (hasDefaultField[i]) {
                         // Evaluate default at construction time — handles series references
                         // (e.g. hl2) that need to resolve to the current bar's value.
                         mappedArgs[key] = Series.from(fieldDefaults[key]).get(0);
@@ -615,12 +669,12 @@ export class Core {
                     // else: field remains absent (na/undefined)
 
                     // An na string field holds the na string, which is the empty string.
-                    if (/(^|\s)string$/.test(fieldTypes[key] ?? '')) {
+                    if (isStringField[i]) {
                         const v = mappedArgs[key];
                         if (v === undefined || v === null || (typeof v === 'number' && isNaN(v))) mappedArgs[key] = '';
                     }
                     // A v6 bool is never na: an unset bool field is false.
-                    if (pineVersion >= 6 && /(^|\s)bool$/.test(fieldTypes[key] ?? '')) {
+                    if (isBoolField[i]) {
                         const v = mappedArgs[key];
                         if (v === undefined || v === null || (typeof v === 'number' && isNaN(v))) mappedArgs[key] = false;
                     }
@@ -641,7 +695,18 @@ export class Core {
             // construction.
             _fieldDefaults: fieldDefaults,
             _definitionKeys: definitionKeys,
+            _defaultIndices: defaultIndices,
         };
+
+        if (ctx) {
+            if (typeName) {
+                const cache: Map<string, any> = (ctx._typeCache ??= new Map());
+                cache.set(typeName, UDT);
+            } else {
+                const anonCache: Map<string, any> = (ctx._anonTypeCache ??= new Map());
+                anonCache.set(anonKey, UDT);
+            }
+        }
         return UDT;
     }
 }
