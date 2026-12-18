@@ -49,7 +49,7 @@ export class Log {
     }
 
     param(source: any, index: number = 0, name?: string) {
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     }
 
     private _formatTimestamp(): string {
