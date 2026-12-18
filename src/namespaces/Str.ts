@@ -67,7 +67,7 @@ export class Str {
     }
 
     param(source: any, index: number = 0, name?: string) {
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     }
     tostring(value: any, formatStr?: string) {
         if (typeof value !== 'number') {

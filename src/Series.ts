@@ -55,4 +55,41 @@ export class Series {
         // Ideally, scalar should be treated as a series where get(0) returns the value, and get(>0) might be undefined or NaN?
         // But for now, let's wrap in array.
     }
+
+    /**
+     * Zero-allocation equivalent of `Series.from(source).get(index)`: reads a
+     * Series, array, dual-use helper (`__value`), or scalar at `index` without
+     * constructing a throwaway `[source]` array or `Series` wrapper.
+     */
+    static valueAt(source: any, index: number = 0): any {
+        if (index === 0 || index == null || Number.isNaN(index)) return Series.valueOf(source);
+        const idx = Number.isInteger(index) ? index : Math.trunc(index);
+        if (idx === 0) return Series.valueOf(source);
+        if (source instanceof Series) return source.get(idx);
+        if (source == null || typeof source !== 'object') return NaN;
+        if (Array.isArray(source)) {
+            const real = source.length - 1 - idx;
+            return real < 0 || real >= source.length ? NaN : source[real];
+        }
+        if ('__value' in source) {
+            const inner = source.__value;
+            if (inner instanceof Series) return inner.get(idx);
+            if (inner === null || typeof inner !== 'object') return NaN;
+        }
+        return NaN;
+    }
+
+    /**
+     * Zero-allocation equivalent of `Series.from(source).get(0)`: unwraps a
+     * Series, array, dual-use helper (`__value`), or scalar to its current
+     * value without constructing a throwaway `[source]` array or `Series`
+     * wrapper.
+     */
+    static valueOf(source: any): any {
+        if (source instanceof Series) return source.get(0);
+        if (source == null || typeof source !== 'object') return source;
+        if (Array.isArray(source)) return source[source.length - 1];
+        if ('__value' in source) return Series.valueOf(source.__value);
+        return source;
+    }
 }

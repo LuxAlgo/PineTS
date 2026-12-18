@@ -59,7 +59,7 @@ export class Ticker {
      */
     param(source: any, index: number = 0, _name?: string): any {
         if (typeof source === 'string') return source;
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     }
 
     /**

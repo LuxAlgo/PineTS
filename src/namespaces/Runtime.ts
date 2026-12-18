@@ -16,11 +16,11 @@ export class Runtime {
     constructor(private context: Context) {}
 
     param(source: any, index: number = 0, _name?: string) {
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     }
 
     error(message: any): never {
-        const msg = Series.from(message).get(0);
+        const msg = Series.valueOf(message);
         throw new PineRuntimeError(typeof msg === 'string' ? msg : String(msg ?? ''), 'runtime.error');
     }
 }
