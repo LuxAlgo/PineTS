@@ -5,6 +5,11 @@ import { tradingPeriodKey } from './tradingPeriod';
 
 const unwrap = (v: any) => (typeof v === 'function' ? v() : v instanceof Series ? v.get(0) : v);
 
+/** Non-time chart resolutions (Tick, Volume, Range/Renko) that have no fixed wall-clock period. */
+const COUNT_OR_RANGE_TF_RE = /^\d+\s*[TVR]$/i;
+const TICK_TF_RE = /^\d*\s*T$/i;
+const SUBMINUTE_FALLBACK: ParsedTimeframe = { unit: 'S', multiplier: 1 };
+
 export class Timeframe {
     private _chart: ParsedTimeframe | null | undefined = undefined;
 
@@ -20,15 +25,28 @@ export class Timeframe {
         return this._chart;
     }
 
+    /** True when the chart itself is a non-time series (Tick / Volume / Renko / Range). */
+    private get isNonTimeChart(): boolean {
+        const raw = typeof this.context.timeframe === 'string' ? this.context.timeframe.trim() : '';
+        return raw.length > 0 && this.chart === null;
+    }
+
     /** A timeframe argument; "" / na means the chart timeframe. Throws like TradingView on anything else. */
     private resolve(timeframe: any, fn: string, message: (tf: string) => string): ParsedTimeframe {
         const tf = unwrap(timeframe);
         if (tf === undefined || tf === null || tf === '' || (typeof tf === 'number' && isNaN(tf))) {
-            return this.chart ?? { unit: 'D', multiplier: 1 };
+            return this.chart ?? (this.isNonTimeChart ? SUBMINUTE_FALLBACK : { unit: 'D', multiplier: 1 });
         }
         const parsed = parseTimeframe(tf);
-        if (!parsed) throw new PineRuntimeError(message(String(tf)), fn);
-        return parsed;
+        if (parsed) return parsed;
+        const s = String(tf).trim();
+        // Tick ("1000T"), Volume ("1000V"), Range ("10R"), or the current non-time chart's
+        // own `timeframe.period` (e.g. Renko) have no fixed wall-clock period; treat as
+        // sub-minute intraday (1s) so `timeframe.in_seconds(timeframe.period)` never crashes.
+        if (COUNT_OR_RANGE_TF_RE.test(s) || (this.isNonTimeChart && s === String(this.context.timeframe ?? '').trim())) {
+            return SUBMINUTE_FALLBACK;
+        }
+        throw new PineRuntimeError(message(String(tf)), fn);
     }
 
     // Pine v6 writes the multiplier of calendar units ("1D"); v5 and PineTS syntax write "D".
@@ -64,9 +82,8 @@ export class Timeframe {
     public get ismonthly() {
         return this.chart?.unit === 'M';
     }
-    // Tick charts ("1T") are not supported, so the chart is never a tick chart.
     public get isticks() {
-        return false;
+        return typeof this.context.timeframe === 'string' && TICK_TF_RE.test(this.context.timeframe.trim());
     }
     public get isseconds() {
         return this.chart?.unit === 'S';

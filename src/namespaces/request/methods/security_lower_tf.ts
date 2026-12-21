@@ -325,22 +325,31 @@ export function security_lower_tf(context: any) {
             }
         }
 
-        const ctxTimeframe = parseTimeframe(context.timeframe);
-        const reqTimeframe = parseTimeframe(_timeframe);
+        const COUNT_OR_RANGE_TF_RE = /^\d+\s*[TVR]$/i;
+        const ctxTfStr = typeof context.timeframe === 'string' ? context.timeframe.trim() : '';
+        const reqTfStr = typeof _timeframe === 'string' ? _timeframe.trim() : '';
+        const ctxTimeframe = parseTimeframe(ctxTfStr);
+        const reqTimeframe = parseTimeframe(reqTfStr);
+        const ctxIsNonTime = !ctxTimeframe && ctxTfStr.length > 0;
+        const reqIsNonTime = !reqTimeframe && (COUNT_OR_RANGE_TF_RE.test(reqTfStr) || (ctxIsNonTime && reqTfStr === ctxTfStr));
 
-        if (!ctxTimeframe || !reqTimeframe) {
+        if ((!ctxTimeframe && !ctxIsNonTime) || (!reqTimeframe && !reqIsNonTime)) {
             if (_ignore_invalid_timeframe) return NaN;
-            throw new Error(`Invalid value of the 'timeframe' argument ('${reqTimeframe ? context.timeframe : _timeframe}') in the 'security_lower_tf' function.`);
+            throw new Error(`Invalid value of the 'timeframe' argument ('${(reqTimeframe || reqIsNonTime) ? context.timeframe : _timeframe}') in the 'security_lower_tf' function.`);
         }
-        const ctxSeconds = timeframeSeconds(ctxTimeframe);
-        const reqSeconds = timeframeSeconds(reqTimeframe);
+        const ctxSeconds = ctxTimeframe ? timeframeSeconds(ctxTimeframe) : 1;
+        const reqSeconds = reqTimeframe ? timeframeSeconds(reqTimeframe) : 1;
 
         if (reqSeconds > ctxSeconds) {
             if (_ignore_invalid_timeframe) return NaN;
             throw new Error(`Timeframe ${_timeframe} is not lower than or equal to chart timeframe ${context.timeframe}`);
         }
 
-        if (formatTimeframe(reqTimeframe) === formatTimeframe(ctxTimeframe)) {
+        const isSameTf =
+            ctxTimeframe && reqTimeframe
+                ? formatTimeframe(reqTimeframe) === formatTimeframe(ctxTimeframe)
+                : reqTfStr === ctxTfStr;
+        if (isSameTf) {
             if (Array.isArray(_expression)) {
                 // Tuple: each element becomes a 1-element PineArrayObject
                 const arrays = _expression.map((v: any) =>

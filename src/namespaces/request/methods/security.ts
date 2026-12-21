@@ -177,14 +177,19 @@ export function security(context: any) {
             return Array.isArray(resolved) ? [resolved] : resolved;
         }
 
-        const ctxTimeframe = parseTimeframe(context.timeframe);
-        const reqTimeframe = parseTimeframe(_timeframe);
+        const COUNT_OR_RANGE_TF_RE = /^\d+\s*[TVR]$/i;
+        const ctxTfStr = typeof context.timeframe === 'string' ? context.timeframe.trim() : '';
+        const reqTfStr = typeof _timeframe === 'string' ? _timeframe.trim() : '';
+        const ctxTimeframe = parseTimeframe(ctxTfStr);
+        const reqTimeframe = parseTimeframe(reqTfStr);
+        const ctxIsNonTime = !ctxTimeframe && ctxTfStr.length > 0;
+        const reqIsNonTime = !reqTimeframe && (COUNT_OR_RANGE_TF_RE.test(reqTfStr) || (ctxIsNonTime && reqTfStr === ctxTfStr));
 
-        if (!ctxTimeframe || !reqTimeframe) {
-            throw new Error(`Invalid value of the 'timeframe' argument ('${reqTimeframe ? context.timeframe : _timeframe}') in the 'security' function.`);
+        if ((!ctxTimeframe && !ctxIsNonTime) || (!reqTimeframe && !reqIsNonTime)) {
+            throw new Error(`Invalid value of the 'timeframe' argument ('${(reqTimeframe || reqIsNonTime) ? context.timeframe : _timeframe}') in the 'security' function.`);
         }
-        const ctxSeconds = timeframeSeconds(ctxTimeframe);
-        const reqSeconds = timeframeSeconds(reqTimeframe);
+        const ctxSeconds = ctxTimeframe ? timeframeSeconds(ctxTimeframe) : 1;
+        const reqSeconds = reqTimeframe ? timeframeSeconds(reqTimeframe) : 1;
 
         // Same-timeframe shortcut is only valid when the requested symbol is the
         // chart's symbol — at that point the secondary would just re-evaluate the
@@ -201,7 +206,10 @@ export function security(context: any) {
         const isSameSymbol = !_symbol || _symbol === '' || (reqParts.symbol === ctxParts.symbol && reqModifier === chartModifier);
 
         // Same length is not enough: "7D" bars follow the yearly day grid, "W" bars start on Mondays.
-        const isSameTimeframe = formatTimeframe(ctxTimeframe) === formatTimeframe(reqTimeframe);
+        const isSameTimeframe =
+            ctxTimeframe && reqTimeframe
+                ? formatTimeframe(ctxTimeframe) === formatTimeframe(reqTimeframe)
+                : ctxTfStr === reqTfStr;
         if (isSameTimeframe && isSameSymbol) {
             // Resolve any helper objects (TimeComponentHelper, NAHelper, Series, etc.)
             // in the expression that haven't been extracted to their primitive values yet.
