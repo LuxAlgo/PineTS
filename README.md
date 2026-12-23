@@ -113,7 +113,7 @@ console.log('SMA values:', plots['SMA 20'].data);
 - **Live streaming**: recalculate on new bars with an event based API
 - **Multiple timeframes**: `request.security()` for MTF indicators
 - **Libraries**: `import` / `export`, with library sources from GitHub, local files, any URL, or memory
-- **High precision**: matches TradingView®'s calculation precision
+- **High precision**: built for Pine Script®'s calculation precision
 - **Your data**: Binance, FMP, Alpaca, or any OHLCV array
 
 
