@@ -18,12 +18,12 @@
 
 ## Golden Rule: Verify, Don't Assume
 
-PineTS exists to reproduce TradingView's Pine Script behavior **exactly**. A change that *looks* correct but was never executed is not a contribution — it's a guess. Treat every statement about behavior as unverified until you have run it and seen the output.
+PineTS aims to implement Pine Script semantics accurately and consistently. A change that *looks* correct but was never executed is not a contribution — it's a guess. Treat every statement about behavior as unverified until you have run it and seen the output.
 
 -   **Never assume a function is correct** because the code reads well. Run it and inspect the actual values.
 -   **Never assume your change fixed the bug.** Reproduce the bug first, then prove the fix against that reproduction.
 -   **Never assume your change broke nothing.** Run the full suite (`npm test -- --run`) before calling the work done.
--   **The reference for "correct" is TradingView.** When unsure what a Pine function *should* return, run the same script on TradingView and compare. Expected values in tests must come from an independent source of truth — never from "whatever PineTS currently prints."
+-   **Use independent references for expected values.** Base expected test values on published mathematical formulas, hand calculations, or documented language specifications — never on "whatever PineTS currently prints." Do not run scripts on third-party platforms or capture external platform output to generate or validate tests.
 
 Everything below — especially **[Testing Discipline](#testing-discipline)** and **[How to Fix a Reported Bug](#how-to-fix-a-reported-bug)** — exists to support this rule.
 
@@ -376,7 +376,7 @@ PineTS reproduces a third-party platform, so **every behavior must be backed by 
 -   **`*.pine.ts`** — **not tests.** They are bare Pine-body fixtures (`(context) => { ...; return {...}; }`) with no `describe`/`it`/`import`. Vitest never executes them directly; they feed the compatibility regression generator. **Adding a `.pine.ts` file alone adds nothing runnable.**
 -   **`tests/compatibility/`** — a regression-snapshot suite. Each namespace has a runner (e.g. `tests/compatibility/namespace/ta/methods/ta.test.ts`) with one `it()` per indicator that compares live output against a committed `data/<name>.expect.json` snapshot.
 
-> The compatibility snapshots capture *current* PineTS output, so they guard against **regressions** but do not by themselves prove **correctness**. For new functionality and bug fixes, the expected values must come from an independent reference (TradingView, a hand calculation), not from a snapshot of possibly-wrong output.
+> The compatibility snapshots capture *current* PineTS output, so they guard against **regressions** but do not by themselves prove **correctness**. For new functionality and bug fixes, the expected values must come from an independent reference (a published mathematical formula or hand calculation), not from a snapshot of possibly-wrong output.
 
 ### Writing a test
 
@@ -410,7 +410,7 @@ describe('ta.myfunc', () => {
         const data = plots['r'].data;
         expect(data.length).toBeGreaterThan(0);
 
-        // EXPECTED comes from an INDEPENDENT reference (e.g. TradingView), never from PineTS itself.
+        // EXPECTED comes from an INDEPENDENT reference (e.g. a hand calculation or published formula), never from PineTS itself.
         expect(data[data.length - 1].value).toBeCloseTo(EXPECTED, 8);
     });
 });
@@ -432,7 +432,7 @@ describe('ta.myfunc', () => {
 
 When a user reports an issue, **do not jump straight to a fix.** Follow this loop — it proves the bug is real, proves the fix works, and makes sure the bug can never silently return:
 
-1.  **Reproduce it first.** Write the smallest Pine/PineTS script that triggers the reported behavior and run it. If you cannot reproduce it, you do not yet understand it — get more detail (script, symbol, timeframe, expected vs actual) before touching code. Confirm the output is actually wrong by comparing against TradingView or the user's expected value.
+1.  **Reproduce it first.** Write the smallest Pine/PineTS script that triggers the reported behavior and run it. If you cannot reproduce it, you do not yet understand it — get more detail (script, symbol, timeframe, expected vs actual) before touching code. Confirm the output is actually wrong by checking the published formula, documented language specification, or the user's reported case.
 2.  **Capture it as a *failing* test.** Turn the reproduction into a `*.test.ts` that asserts the **correct** (expected) value, and run it — it must **fail** for the right reason. A bug you can't express as a failing test is a bug you can't prove you fixed. The expected value comes from the reference, not from current PineTS output.
 3.  **Implement the fix** in `src/`.
 4.  **Re-run that test — it must now pass.** If it doesn't, the fix is wrong or incomplete; iterate. (If you're testing a built bundle, rebuild first.)
@@ -665,7 +665,7 @@ See the [Debugging Guide](docs/architecture/debugging.md) for more techniques.
 
 **Key Takeaways for AI Agents:**
 
--   ✅ **Verify, don't assume** — run it, observe the output, compare against TradingView
+-   ✅ **Verify, don't assume** — run it, observe the output, and verify against independent math and documented specs
 -   ✅ **Fix bugs via reproduce → failing test → fix → pass → keep as regression guard**
 -   ✅ Only `*.test.ts` files run under Vitest; `*.pine.ts` are fixtures, not tests
 -   ✅ Expected values come from an independent reference, never from current output
