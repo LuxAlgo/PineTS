@@ -34,5 +34,7 @@ jobs:
                       dist/**/*.js
                       dist/**/*.cjs
                   overwrite: true
+                  # A patch of an older line: 0.14.0 stays the latest release.
+                  make_latest: false
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
