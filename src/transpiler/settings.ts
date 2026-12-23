@@ -194,6 +194,46 @@ export const NAMESPACE_COLLISION_NAMES = new Set([
     'settlement_as_close',
 ]);
 
+// Built-in namespaces that are plain constant/enum or member-access objects —
+// never callable as bare functions. If a script declares a user `method` with
+// one of these names (e.g. `method display(ob id, ...)`), a bare UFCS call
+// (`display(obs, ...)`) must still retarget to `$M_<name>` instead of trying
+// to invoke the namespace object. Excludes dual-use entries in `NAMESPACES_LIKE`
+// (`dayofweek`, `plot`, `line`, …) and `KNOWN_NAMESPACES` (`input`, `color`, …).
+export const NON_CALLABLE_NAMESPACES = new Set([
+    'order',
+    'currency',
+    'display',
+    'shape',
+    'location',
+    'size',
+    'format',
+    'xloc',
+    'yloc',
+    'text',
+    'font',
+    'extend',
+    'position',
+    'scale',
+    'barmerge',
+    'adjustment',
+    'backadjustment',
+    'settlement_as_close',
+    'earnings',
+    'dividends',
+    'splits',
+    'barstate',
+    'syminfo',
+    'session',
+    'timeframe',
+    'chart',
+    'runtime',
+    'log',
+    'str',
+    'map',
+    'matrix',
+]);
+
 // JavaScript reserved words (and unsafe-to-shadow globals) that ARE valid Pine
 // identifiers — TradingView accepts `new = close`, `f(delete) => ...`,
 // `type function`, `case = 1`. When a user names a variable, function,

@@ -275,6 +275,35 @@ plot(y ? 1 : 0)
         expect(jsCode).not.toMatch(/\$\.call\(\s*same\s*,/);
     });
 
+    it('UFCS direct call to a method named after a non-callable namespace (display) resolves to $M_display', async () => {
+        // Reproduces BigBeluga - Smart Money Concepts:
+        //   method display(ob id, ob[] full, int i) => ...
+        //   display(obs, blob, i)
+        // Because `display` is a context-bound enum namespace, the bare UFCS
+        // retargeting used to be skipped and runtime threw "display is not a function".
+        const code = `
+//@version=5
+indicator("UFCS method named display", overlay=true)
+type BoxState
+    float val
+method display(BoxState b, float add) =>
+    b.val := b.val + add
+    b.val
+var BoxState s = BoxState.new(10.0)
+out = display(s, 5.0)
+plot(out, "out", display = display.all)
+        `;
+        const jsCode = transpile(code).toString();
+        expect(jsCode).toMatch(/\$\.call\(\s*\$M_display\s*,/);
+        expect(jsCode).not.toMatch(/(?<!\.)\bdisplay\s*\(/);
+
+        const pineTS = makePineTS();
+        const r = await pineTS.run(code);
+        const out = r.plots?.['out']?.data;
+        expect(out?.[0]?.value).toBe(15);
+        expect(out?.[1]?.value).toBe(20);
+    });
+
     it('regular function with same name as a method takes precedence for direct calls', () => {
         // When BOTH a regular function AND a method share a Pine name, Pine
         // resolves direct `name(args)` to the regular function. The dot form
@@ -494,5 +523,21 @@ plot(aZZ.v, "v")
         // After bar_index == 5 the touch() method must have incremented v
         // from 0 to 1. The last bar's plot value is what we check.
         expect(v?.[v.length - 1]?.value).toBe(1);
+    });
+
+    it('transpiles dot-call to user method named after a non-callable namespace (extend) on untyped receiver', () => {
+        const code = `//@version=6
+indicator("non-callable ns dot-call")
+type BoxItem
+    int endX = 0
+method extend(BoxItem this, int x) =>
+    this.endX := x
+var items = array.from(BoxItem.new(0))
+for it in items
+    it.extend(bar_index + 5)
+plot(items.get(0).endX, "out")
+`;
+        const js = transpile(code).toString();
+        expect(js).toMatch(/\$\.call\s*\(\s*\$M_extend\b/);
     });
 });

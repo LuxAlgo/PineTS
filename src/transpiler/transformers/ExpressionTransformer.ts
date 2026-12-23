@@ -7,6 +7,7 @@ import { ASTFactory, CONTEXT_NAME } from '../utils/ASTFactory';
 import {
     KNOWN_NAMESPACES,
     NAMESPACES_LIKE,
+    NON_CALLABLE_NAMESPACES,
     ASYNC_METHODS,
     CALLSITE_ID_NAMESPACES,
     CALLSITE_ID_FUNCTIONS,
@@ -2133,8 +2134,15 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
         }
 
         // Inject unique call ID for the function call only if it is a user-defined function
-        // Built-in functions (like na, nz, bool) are context-bound and should not receive a call ID
-        if (!scopeManager.isContextBound(node.callee.name)) {
+        // Built-in functions (like na, nz, bool) are context-bound and should not receive a call ID.
+        // Exception: a bare UFCS call to a user-only `method` whose name matches a non-callable
+        // built-in namespace (e.g. `method display(...)` called as `display(obj, ...)`) must
+        // retarget to `$M_<name>` instead of invoking the namespace object.
+        const calleeName = node.callee.name;
+        const isUserMethodUfcsCall =
+            scopeManager.isUserMethod(calleeName) &&
+            !scopeManager.isRegularUserFunction(calleeName);
+        if (!scopeManager.isContextBound(calleeName) || (isUserMethodUfcsCall && NON_CALLABLE_NAMESPACES.has(calleeName))) {
             // Use $.call(fn, id, ...args) pattern
             const callId = scopeManager.getNextUserCallId();
 
@@ -2145,11 +2153,12 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
             // `foo(receiver, args)` as well as `obj.foo(args)`. When the Pine
             // name has NO regular function form (only the method), retarget
             // the direct-call callee to the `$M_` JS identifier — otherwise
-            // `foo` is unbound at runtime ("foo is not defined"). When both
-            // forms exist, the regular function takes precedence.
-            const calleeName = node.callee.name;
+            // `foo` is unbound at runtime ("foo is not defined"), or invokes a
+            // non-callable enum/namespace object (e.g. `display(...)` throws
+            // "display is not a function"). When both forms exist, the regular
+            // function takes precedence.
             let fnRef: any = node.callee;
-            if (scopeManager.isUserMethod(calleeName) && !scopeManager.isRegularUserFunction(calleeName)) {
+            if (isUserMethodUfcsCall) {
                 fnRef = ASTFactory.createIdentifier(`$M_${calleeName}`);
                 fnRef._skipTransformation = true;
             }
@@ -2274,8 +2283,10 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
             isUserFunction &&
             isUserMethod &&
             // A method may share its name with a namespace (`method label(string dir, …)`), but only
-            // a positive receiver-type match can tell `'bull'.label(…)` from a built-in call.
-            (!scopeManager.isContextBound(methodName) || receiverTypeMatches) &&
+            // a positive receiver-type match can tell `'bull'.label(…)` from a built-in call —
+            // except for enum/constant-only namespaces (`extend`, `size`, ...) which cannot be
+            // called as built-ins.
+            (!scopeManager.isContextBound(methodName) || NON_CALLABLE_NAMESPACES.has(methodName) || receiverTypeMatches) &&
             (receiverTypeMatches || isReceiverUdtInstance || dispatchOnUnknownReceiver || dispatchAtRuntime)
         ) {
             // It's a user variable/function.
