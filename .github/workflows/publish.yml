@@ -1,0 +1,46 @@
+# Publishes pinets to npmjs when a version tag is pushed, with npm trusted publishing
+# (OIDC). No npm token exists anywhere: npm accepts the publish only from this repository,
+# this workflow and the `npm` environment, whose protection rules decide who approves a
+# release. Provenance is attached, so the package page shows the commit it was built from.
+name: publish
+on:
+    push:
+        tags: ['v*']
+
+permissions:
+    contents: read
+
+jobs:
+    npmjs:
+        runs-on: ubuntu-latest
+        environment: npm
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  registry-url: https://registry.npmjs.org
+
+            # Trusted publishing needs npm 11.5.1 or newer.
+            - run: npm install -g npm@^11.5.1
+
+            - name: Tag must match package.json version
+              run: |
+                  pkg="v$(node -p "require('./package.json').version")"
+                  [ "$pkg" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME != $pkg"; exit 1; }
+
+            - run: npm ci
+
+            # prepublishOnly builds dist from this exact tag.
+            - name: Publish pinets
+              run: |
+                  v="$(node -p "require('./package.json').version")"
+                  if npm view "pinets@$v" version >/dev/null 2>&1; then
+                    echo "pinets@$v is already on npmjs"
+                  else
+                    npm publish --access public --provenance
+                  fi
