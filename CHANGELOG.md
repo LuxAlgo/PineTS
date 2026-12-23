@@ -1,5 +1,12 @@
 # Change Log
 
+## [0.13.2] - 2026-12-23 - Clearer Error Messages
+
+### Changed
+
+- **Clearer `str.format_time()` errors**: an unknown format or time zone is rejected as before, with a shorter message.
+- **Clearer strategy order errors**: the messages for a negative `qty`, a `qty_percent` out of range, an order id reused in the other direction and a `strategy.exit` without an exit condition are reworded. The `qty_percent` message now names the function that was called (`strategy.close` or `strategy.exit`). The same calls are rejected as before.
+
 ## [0.13.1] - 2026-10-27 - Transpiler, Live Update & Performance Fixes
 
 This release fixes a set of transpiler parity bugs, live updates of the forming bar, daily / weekly / monthly periods on session markets and the v5 `when` argument of the order commands, and removes two per-bar costs from the generated code.
