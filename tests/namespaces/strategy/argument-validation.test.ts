@@ -26,10 +26,10 @@ ${body}`;
     return new PineTS(provider, 'TEST:X', '60', bars.length, undefined, bars[bars.length - 1].closeTime).run(new Indicator(src)).then((ctx) => ctx.strategy!);
 }
 
-const QTY_MSG = (v: string, fn: string) => `Invalid \`qty\` value (${v}) in the \`${fn}()\` call. Use a positive number less or equal to 1000000000000.`;
-const PCT_MSG = (v: string) => `Invalid \`qty_percent\` value (${v}) in the \`strategy.exit()\` call. Use a positive value less than or equal to 100 for this parameter.`;
+const QTY_MSG = (v: string, fn: string) => `${fn}() cannot place an order with a \`qty\` of ${v}. Pass a positive quantity, up to 1000000000000.`;
+const PCT_MSG = (v: string, fn: string) => `${fn}() cannot close ${v}% of a position. Pass a \`qty_percent\` above 0, up to 100.`;
 const DIR_MSG = (fn: string, id: string, from: string, to: string) =>
-    `The '${fn}' call already generated an order with the '${id}' ID in the '${from}' direction, which cannot be changed to '${to}'. Cancel the existing '${id}' order and create a new order in the desired direction, or specify a different 'id' for the '${to}' order.`;
+    `${fn}() already has a pending ${from} order named '${id}', so the same id cannot be used for a ${to} order. Cancel '${id}' first, or give the ${to} order its own id.`;
 
 describe('qty validation (RE10024)', () => {
     it('strategy.entry with a negative qty stops the script', async () => {
@@ -70,7 +70,7 @@ if bar_index == 0
     strategy.entry("L", strategy.long, qty = 2)
 if bar_index == 1
     strategy.exit("p", "L", qty_percent = pct, profit = 300, loss = 300)`);
-        await expect(p).rejects.toThrow(PCT_MSG('150'));
+        await expect(p).rejects.toThrow(PCT_MSG('150', 'strategy.exit'));
     });
 
     it('strategy.exit with qty_percent 0 stops the script', async () => {
@@ -78,7 +78,7 @@ if bar_index == 1
     strategy.entry("L", strategy.long, qty = 2)
 if bar_index == 1
     strategy.exit("p0", "L", qty_percent = 0, profit = 300, loss = 300)`);
-        await expect(p).rejects.toThrow(PCT_MSG('0'));
+        await expect(p).rejects.toThrow(PCT_MSG('0', 'strategy.exit'));
     });
 
     it('strategy.exit does not check qty_percent when qty is given', async () => {
@@ -96,13 +96,13 @@ if bar_index == 1
         expect(s.closedtrades.length).toBe(0);
     });
 
-    it('strategy.close with qty_percent 150 stops the script (the message names strategy.exit)', async () => {
+    it('strategy.close with qty_percent 150 stops the script and names strategy.close', async () => {
         const p = run(`pct = bar_index >= 0 ? 150.0 : 50.0
 if bar_index == 0
     strategy.entry("L", strategy.long, qty = 2)
 if bar_index == 3
     strategy.close("L", qty_percent = pct)`);
-        await expect(p).rejects.toThrow(PCT_MSG('150'));
+        await expect(p).rejects.toThrow(PCT_MSG('150', 'strategy.close'));
     });
 
     it('strategy.close with a negative qty_percent stops the script', async () => {
@@ -111,7 +111,7 @@ if bar_index == 0
     strategy.entry("L", strategy.long, qty = 2)
 if bar_index == 3
     strategy.close("L", qty_percent = pct)`);
-        await expect(p).rejects.toThrow(PCT_MSG('-50'));
+        await expect(p).rejects.toThrow(PCT_MSG('-50', 'strategy.close'));
     });
 
     it('strategy.close with qty_percent 0 closes everything', async () => {
@@ -185,7 +185,7 @@ if bar_index == 4
 
 describe('strategy.exit without a price leg (CE10042)', () => {
     const MSG =
-        'strategy.exit must have at least one of the following parameters: "profit", "limit", "loss", "stop" or one of the following pairs: "trail_offset" and "trail_price" / "trail_points". To close the position at market price, use "strategy.close"';
+        'strategy.exit() needs an exit condition: pass "profit", "limit", "loss" or "stop", or pass "trail_offset" together with "trail_price" or "trail_points". To exit at the market price, call strategy.close().';
 
     it('qty alone is rejected', async () => {
         const p = run(`if bar_index == 0

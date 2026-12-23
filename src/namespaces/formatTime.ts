@@ -41,11 +41,11 @@ interface Zone {
     names: string[]; // standard short, standard long[, daylight short, daylight long]
 }
 
-const invalidFormat = (format: string) => new PineRuntimeError(`Invalid \`format\` value for the ${FN}() function: \`${format}\`.`, FN);
+const invalidFormat = (format: string) => new PineRuntimeError(`${FN}() cannot read the format \`${format}\`.`, FN);
 const invalidTimezone = (timezone: string) =>
     new PineRuntimeError(
-        `Incorrect \`timezone\` value for the ${FN}() function: "${timezone}". The value must be a string in either UTC/GMT notation ` +
-            `(e.g. "UTC-5", "GMT+0530") or an IANA time zone database name (e.g. "America/New_York").`,
+        `${FN}() does not recognize the time zone "${timezone}". Pass a region name like "Europe/Paris", ` +
+            `or an offset like "UTC+1" or "GMT-0330".`,
         FN
     );
 
@@ -314,7 +314,7 @@ function daysOf(y: number, m: number, d: number): number {
 
 /**
  * Format a UNIX millisecond time as str.format_time() does. An invalid format or time zone is a
- * runtime error with TradingView's message (the format is checked first).
+ * runtime error (the format is checked first).
  */
 export function formatTime(time: number, format: string, timezone: string): string {
     const tokens = compilePattern(format);
