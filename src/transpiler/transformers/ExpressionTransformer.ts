@@ -2283,8 +2283,10 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
             isUserFunction &&
             isUserMethod &&
             // A method may share its name with a namespace (`method label(string dir, …)`), but only
-            // a positive receiver-type match can tell `'bull'.label(…)` from a built-in call.
-            (!scopeManager.isContextBound(methodName) || receiverTypeMatches) &&
+            // a positive receiver-type match can tell `'bull'.label(…)` from a built-in call —
+            // except for enum/constant-only namespaces (`extend`, `size`, ...) which cannot be
+            // called as built-ins.
+            (!scopeManager.isContextBound(methodName) || NON_CALLABLE_NAMESPACES.has(methodName) || receiverTypeMatches) &&
             (receiverTypeMatches || isReceiverUdtInstance || dispatchOnUnknownReceiver || dispatchAtRuntime)
         ) {
             // It's a user variable/function.

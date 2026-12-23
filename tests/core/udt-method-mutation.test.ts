@@ -524,4 +524,20 @@ plot(aZZ.v, "v")
         // from 0 to 1. The last bar's plot value is what we check.
         expect(v?.[v.length - 1]?.value).toBe(1);
     });
+
+    it('transpiles dot-call to user method named after a non-callable namespace (extend) on untyped receiver', () => {
+        const code = `//@version=6
+indicator("non-callable ns dot-call")
+type BoxItem
+    int endX = 0
+method extend(BoxItem this, int x) =>
+    this.endX := x
+var items = array.from(BoxItem.new(0))
+for it in items
+    it.extend(bar_index + 5)
+plot(items.get(0).endX, "out")
+`;
+        const js = transpile(code).toString();
+        expect(js).toMatch(/\$\.call\s*\(\s*\$M_extend\b/);
+    });
 });
