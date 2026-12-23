@@ -5,7 +5,7 @@ import { PineArrayObject } from '../../array/PineArrayObject';
 import { assertMatrixIndex } from '../indexValidation';
 import { assertMatrixDimensions, preflightCollectionGrowth } from '../../collectionCapacity';
 import { arrayStore } from '../../array/capacity';
-import { chargeMatrixGrowth, matrixRestructured, matrixStore } from '../capacity';
+import { chargeMatrixGrowth, matrixColumns, matrixRestructured, matrixStore } from '../capacity';
 
 export function add_row(context: Context) {
     return (id: PineMatrixObject, row_index?: number, values?: any) => {
@@ -34,7 +34,8 @@ export function add_row(context: Context) {
             }
         }
 
-        const cols = rows > 0 ? store[0].length : rowValues.length;
+        // Only a matrix with neither rows nor columns takes its width from the first row added.
+        const cols = matrixColumns(id) || rowValues.length;
         const index = row_index !== undefined ? row_index : rows;
         assertMatrixIndex(index, rows, 'row', 'matrix.add_row', true);
         const currentSize = assertMatrixDimensions(rows, cols, 'matrix.add_row');

@@ -60,11 +60,13 @@ ${objectImports}
 import { spreadNamedArgs } from '../namedArgs';
 import { MATRIX_PARAMS } from '../collectionParams';
 import { assertMatrixDimensions, chargeCollectionAllocation } from '../collectionCapacity';
-import { MATRIX_STORE, adoptMatrix, guardGrid } from './capacity';
+import { MATRIX_COLUMNS, MATRIX_STORE, adoptMatrix, guardGrid } from './capacity';
 
 export class PineMatrixObject {
     // The plain rows the built-ins read, under a symbol no script can name (see capacity.ts).
     private [MATRIX_STORE]: any[][];
+    // The column count while the matrix has no rows (see matrixColumns in capacity.ts).
+    private [MATRIX_COLUMNS]: number;
     // The guard handed to outside code and to structural built-ins through \`matrix\`, built on first use.
     private _matrix: any[][] | undefined;
 ${objectPrivateProps}
@@ -84,6 +86,7 @@ ${objectPrivateProps}
             }
         }
         this[MATRIX_STORE] = adoptMatrix(matrix, context, false);
+        this[MATRIX_COLUMNS] = cols;
         this._matrix = undefined;
 ${objectInitProps}
     }

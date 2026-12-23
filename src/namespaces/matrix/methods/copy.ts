@@ -2,13 +2,13 @@
 
 import { PineMatrixObject } from '../PineMatrixObject';
 import { Context } from '../../../Context.class';
-import { matrixStore } from '../capacity';
+import { matrixColumns, matrixStore } from '../capacity';
 
 export function copy(context: Context) {
     return (id: PineMatrixObject) => {
         const source = matrixStore(id);
         const rows = source.length;
-        const cols = rows > 0 ? source[0].length : 0;
+        const cols = matrixColumns(id);
         const newMatrix = new PineMatrixObject(rows, cols, NaN, context);
 
         // Deep copy the array of arrays structure. Assigning `matrix` validates and charges it.
