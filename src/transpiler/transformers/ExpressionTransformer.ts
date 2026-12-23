@@ -2511,13 +2511,15 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
         const isFieldReceiver =
             (calleeObj?.type === 'MemberExpression' && !calleeObj.computed && calleeObj.property?.type === 'Identifier') || isUserCallResult;
         const isFieldDelete = !node.callee.computed && node.callee.property?.name === 'delete' && isFieldReceiver;
-        // Getters and setters of a drawing that is na (an unset UDT field, `box b = na`) return na
+        // Getters and setters of a drawing that is na (an unset UDT field, `box b = na`,
+        // or a local var holding na from `array.get` / `for x in arr`) return na
         // ("" for get_text) and do nothing on TradingView: the receiver goes through
         // `$.drawingOrNa`, which stands in for an na drawing.
+        const isPlainVarReceiver = calleeObj?.type === 'Identifier' && !scopeManager.isContextBound(calleeObj.name);
         const isDrawingAccessor =
             !node.callee.computed &&
             /^(get|set)_\w+$/.test(node.callee.property?.name ?? '') &&
-            (isDirect || isChained || isFieldReceiver);
+            (isDirect || isChained || isFieldReceiver || isPlainVarReceiver);
         if (isDrawingAccessor) {
             node.callee.object = {
                 type: 'CallExpression',

@@ -495,4 +495,55 @@ plot(aZZ.v, "v")
         // from 0 to 1. The last bar's plot value is what we check.
         expect(v?.[v.length - 1]?.value).toBe(1);
     });
+
+    it('runtime: plain local var holding na drawing is safe for get_*/set_* accessors', async () => {
+        const pineTS = makePineTS();
+        const code = `
+//@version=5
+indicator("na drawing plain var", overlay=true)
+var line ln = na
+var box bx = na
+ln.set_x1(bar_index)
+bx.set_right(bar_index)
+y = ln.get_y1()
+plot(na(y) ? 0 : y, "y")
+`;
+        const r = await pineTS.run(code);
+        const y = r.plots?.['y']?.data;
+        expect(y?.[y.length - 1]?.value).toBe(0);
+    });
+
+    it('runtime: bgcolor bool variable does not shadow bgcolor() call', async () => {
+        const pineTS = makePineTS();
+        const code = `
+//@version=5
+indicator("bgcolor shadow", overlay=true)
+bgcolor = input.bool(false, "BG")
+bgcolor(bgcolor ? color.red : na)
+plot(close, "c")
+`;
+        const r = await pineTS.run(code);
+        expect(r.plots?.['c']?.data?.length).toBeGreaterThan(0);
+    });
+
+    it('runtime: var linefill fill variable supports fill.set_color() without namespace collision', async () => {
+        const pineTS = makePineTS();
+        const code = `
+//@version=5
+indicator("fill var set_color", overlay=true)
+var line l1 = na
+var line l2 = na
+var linefill fill = na
+if bar_index == 2
+    l1 := line.new(0, 100, 5, 100)
+    l2 := line.new(0, 110, 5, 110)
+if bar_index == 3
+    fill := linefill.new(l1, l2, color.blue)
+if bar_index == 4
+    fill.set_color(color.red)
+plot(close, "c")
+`;
+        const r = await pineTS.run(code);
+        expect(r.plots?.['c']?.data?.length).toBeGreaterThan(0);
+    });
 });

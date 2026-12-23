@@ -150,6 +150,7 @@ export const NAMESPACE_COLLISION_NAMES = new Set([
     'hline',
     'label',
     'line',
+    ...CALLSITE_ID_FUNCTIONS,
     // Drawing/enum namespaces with member access
     'size',
     'extend',

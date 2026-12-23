@@ -38,4 +38,11 @@ plot(time_close(timeframe.period, s, "America/New_York"), "closePositional")`);
         expect(named).toEqual(positional);
         expect(get('closeNamed')).toEqual(get('closePositional'));
     });
+
+    it('accepts "0000-2400" as a full-day session window', async () => {
+        const get = await run(`plot(time(timeframe.period, "0000-2400", "GMT"), "full")`);
+        const full = get('full');
+        expect(full.length).toBeGreaterThan(0);
+        expect(full.every((v: number) => !Number.isNaN(v))).toBe(true);
+    });
 });
