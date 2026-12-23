@@ -276,10 +276,10 @@ if barstate.islast
         expect(await formatAll(cases.map(([z]) => [1704153600000, 'Z|z|zzzz', z]))).toEqual(cases.map((c) => c[1]));
     });
 
-    it('rejects other timezone values with TradingView\'s runtime error', async () => {
+    it('rejects other timezone values with a runtime error', async () => {
         const message = (tz: string) =>
-            `Incorrect \`timezone\` value for the str.format_time() function: "${tz}". The value must be a string in either UTC/GMT notation ` +
-            '(e.g. "UTC-5", "GMT+0530") or an IANA time zone database name (e.g. "America/New_York").';
+            `str.format_time() does not recognize the time zone "${tz}". Pass a region name like "Europe/Paris", ` +
+            'or an offset like "UTC+1" or "GMT-0330".';
         for (const tz of ['utc','Utc','EST','MST','UTC+19','UTC+18:01','UTC+14:60','UTC+5:3','UTC+00530','UTC5','UT0','+05:00','UTC 5','UTC+-5','america/new_york','Asia/Hanoi','ROC','Etc/UTC+5']) {
             expect(await runError(`str.format_time(0, "HH:mm", ${pine(tz)})`)).toBe(message(tz));
         }
@@ -288,7 +288,7 @@ if barstate.islast
     });
 
     it('rejects unknown pattern letters, XXXX and unterminated quotes, before checking the timezone', async () => {
-        const message = (f: string) => `Invalid \`format\` value for the str.format_time() function: \`${f}\`.`;
+        const message = (f: string) => `str.format_time() cannot read the format \`${f}\`.`;
         for (const f of ['b c e f g i j l n o p q r t v x', 'A B C I J N O P Q R T U V', 'XXXX', "HH 'abc"]) {
             expect(await runError(`str.format_time(0, ${pine(f)}, "UTC")`)).toBe(message(f));
         }
