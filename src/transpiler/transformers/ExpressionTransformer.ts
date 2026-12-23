@@ -2270,9 +2270,20 @@ function transformCallExpressionInner(node: any, scopeManager: ScopeManager, nam
             (staticReceiverType === undefined && !isReceiverUdtInstance && (BUILTIN_METHOD_NAMES.has(methodName) || candidateJsNames.length > 1)) ||
             sameBaseArrayOverloads;
 
+        // A UDT constructor call (`ohlc.new(...)`) must never be hijacked by a user method
+        // also named `new` (e.g. `method new(ohlc[] OHLC)`), unless the receiver is a local
+        // variable/instance shadowing the type name.
+        const isUdtConstructorCall =
+            !!_obj.name &&
+            methodName === 'new' &&
+            scopeManager.isUdtTypeName(_obj.name) &&
+            !scopeManager.isUdtInstance(_obj.name) &&
+            !scopeManager.isLocalSeriesVar(_obj.name);
+
         if (
             isUserFunction &&
             isUserMethod &&
+            !isUdtConstructorCall &&
             // A method may share its name with a namespace (`method label(string dir, …)`), but only
             // a positive receiver-type match can tell `'bull'.label(…)` from a built-in call.
             (!scopeManager.isContextBound(methodName) || receiverTypeMatches) &&

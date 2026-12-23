@@ -59,4 +59,18 @@ describe('runtime.error', () => {
             }, undefined, undefined, { sourceMode: 'trustedJavaScript' }),
         ).rejects.toThrow('boom');
     });
+
+    it('suppresses chart-level runtime.error inside secondary request.security contexts', async () => {
+        const script = `
+//@version=6
+indicator("Secondary guard", overlay = true)
+if not timeframe.isintraday
+    runtime.error('Intraday only')
+w = request.security(syminfo.tickerid, '1W', close)
+plot(w, 'w')
+`;
+        const pineTS = new PineTS(Provider.Mock, 'BTCUSDC', '60', null, new Date('2024-01-01').getTime(), new Date('2024-01-20').getTime());
+        const { plots } = await pineTS.run(script, undefined, undefined, { sourceMode: 'trustedJavaScript' });
+        expect(plots['w'].data.length).toBeGreaterThan(0);
+    });
 });
