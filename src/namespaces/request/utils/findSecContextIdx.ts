@@ -8,24 +8,20 @@ export function findSecContextIdx(
     lookahead: boolean = false,
     isRealtime: boolean = false
 ): number {
-    for (let i = 0; i < openTime.length; i++) {
-        // Match based on where the LTF bar opens, not requiring full containment.
-        // This handles bars that straddle HTF boundaries (e.g. a weekly bar that
-        // opens in July but closes in August).
-        if (openTime[i] <= myOpenTime && myOpenTime < closeTime[i]) {
-            if (lookahead) {
-                return i;
-            }
-            // For lookahead=false (default):
-            // If the HTF bar is closed (myCloseTime >= closeTime[i]), we can use its value (i).
-            // If the HTF bar is still open, we must use the previous bar (i-1) to avoid future leak.
-            // Exception: on the realtime (last) bar, TradingView returns the current developing
-            // HTF values (i) — lookahead_off only prevents future leak on historical bars.
-            if (isRealtime) {
-                return i;
-            }
-            return myCloseTime >= closeTime[i] ? i : i - 1;
-        }
+    // A chart bar can fall entirely between sessions. Use the last published HTF bar
+    // even when no HTF session contains the chart bar's open.
+    const useOpen = lookahead || isRealtime;
+    const times = useOpen ? openTime : closeTime;
+    const cutoff = useOpen ? myOpenTime : myCloseTime;
+
+    // Find the first timestamp after the cutoff. Its predecessor is the latest
+    // available bar, or -1 before the first publication.
+    let left = 0;
+    let right = times.length;
+    while (left < right) {
+        const mid = left + Math.floor((right - left) / 2);
+        if (times[mid] <= cutoff) left = mid + 1;
+        else right = mid;
     }
-    return -1;
+    return left - 1;
 }
