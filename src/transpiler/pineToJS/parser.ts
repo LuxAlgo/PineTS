@@ -1568,9 +1568,14 @@ export class Parser {
             const expr = last.expression;
             if (expr?.type === 'Identifier' && (expr.name === 'break' || expr.name === 'continue')) return false;
             // An assignment's value is the assigned variable; read it back rather than
-            // nesting the assignment inside the emitted statement.
+            // nesting the assignment inside the emitted statement. A discard target
+            // (`_`) is write-only, so emit its RHS directly to avoid dangling `_`.
             if (expr?.type === 'AssignmentExpression' && expr.left?.type === 'Identifier') {
-                statements.push(emit(new Identifier(expr.left.name)));
+                if (expr.left.name === '_') {
+                    statements[statements.length - 1] = emit(expr.right);
+                } else {
+                    statements.push(emit(new Identifier(expr.left.name)));
+                }
             } else {
                 statements[statements.length - 1] = emit(expr);
             }
@@ -1579,6 +1584,12 @@ export class Parser {
         if (last.type === 'VariableDeclaration') {
             const declarator = last.declarations[last.declarations.length - 1];
             if (declarator?.id?.type !== 'Identifier') return false;
+            if (declarator.id.name === '_') {
+                // `_` is write-only and codegen renames each declaration to `_$N`,
+                // so returning `Identifier('_')` would reference an undeclared name.
+                statements[statements.length - 1] = emit(declarator.init ?? new Identifier('na'));
+                return true;
+            }
             statements.push(emit(new Identifier(declarator.id.name)));
             return true;
         }
