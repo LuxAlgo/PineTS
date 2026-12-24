@@ -4,7 +4,7 @@ import { PineMatrixObject } from '../PineMatrixObject';
 import { Context } from '../../../Context.class';
 import { PineRuntimeError } from '../../../errors/PineRuntimeError';
 import { assertMatrixDimensions, chargeCollectionAllocation, chargeCollectionWork } from '../../collectionCapacity';
-import { matrixStore } from '../capacity';
+import { keepMatrixColumns, matrixStore } from '../capacity';
 
 export function reshape(context: Context) {
     return (id: PineMatrixObject, rows: number, cols: number) => {
@@ -38,5 +38,6 @@ export function reshape(context: Context) {
         }
 
         id.matrix = newMatrix;
+        keepMatrixColumns(id, cols);
     };
 }

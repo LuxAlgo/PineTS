@@ -37,6 +37,23 @@ export function matrixStore(id: any): any[][] {
     return id[MATRIX_STORE];
 }
 
+/** Key of the column count a Pine matrix object remembers for when it has no rows. */
+export const MATRIX_COLUMNS: unique symbol = Symbol('pine.matrix.columns');
+
+/**
+ * Column count of a Pine matrix object. The rows define it, but a matrix without rows still has
+ * one: `matrix.new<float>(0, 13)` has 13 columns.
+ */
+export function matrixColumns(id: any): number {
+    const store = matrixStore(id);
+    return store.length > 0 ? store[0].length : id[MATRIX_COLUMNS];
+}
+
+/** Set the column count a matrix keeps when a built-in may have left it without rows. */
+export function keepMatrixColumns(id: any, cols: number): void {
+    id[MATRIX_COLUMNS] = cols;
+}
+
 /**
  * Charge the cells a structural built-in is about to add to the plain rows, exactly as the guard's
  * traps would have (`matrix.row`). Call after the built-in's own dimension checks and preflight.

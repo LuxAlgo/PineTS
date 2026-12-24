@@ -3,13 +3,13 @@
 import { PineMatrixObject } from '../PineMatrixObject';
 import { Context } from '../../../Context.class';
 import { assertMatrixIndex } from '../indexValidation';
-import { matrixStore } from '../capacity';
+import { matrixColumns, matrixStore } from '../capacity';
 
 export function submatrix(context: Context) {
     return (id: PineMatrixObject, from_row?: number, to_row?: number, from_col?: number, to_col?: number) => {
         const idRows = matrixStore(id);
         const sourceRows = idRows.length;
-        const sourceCols = sourceRows > 0 ? idRows[0].length : 0;
+        const sourceCols = matrixColumns(id);
         // Every bound is optional: the default range is the whole matrix.
         from_row ??= 0;
         to_row ??= sourceRows;
