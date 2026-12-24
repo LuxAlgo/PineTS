@@ -260,4 +260,32 @@ describe('Str.format Extended Patterns', () => {
 
         expect(last(result.r1)).toBe('not_a_number');
     });
+
+    it('should format {0, date, ...} and {0, time, ...} placeholders in UTC', async () => {
+        const pineTS = new PineTS(Provider.Mock, 'BTCUSDC', 'D', null, sDate, eDate);
+
+        const sourceCode = (context: any) => {
+            const { str } = context.pine;
+            const ts = Date.UTC(2026, 11, 13, 14, 30, 5); // Sun Dec 13 2026 14:30:05 UTC
+            const nwog = str.format('NDOG RTH high -{0}', str.format('{0, date, MMM, d yyyy}', ts));
+            const defDate = str.format('{0,date}', ts);
+            const shortDate = str.format('{0, date, short}', ts);
+            const fullDate = str.format('{0, date, full}', ts);
+            const customTime = str.format('{0,time,HH:mm:ss}', ts);
+            const shortTime = str.format('{0, time, short}', ts);
+            const naDate = str.format('{0, date, yyyy-MM-dd}', NaN);
+            return { nwog, defDate, shortDate, fullDate, customTime, shortTime, naDate };
+        };
+
+        const { result } = await pineTS.run(sourceCode, undefined, undefined, { sourceMode: 'trustedJavaScript' });
+        const last = (arr: any[]) => arr[arr.length - 1];
+
+        expect(last(result.nwog)).toBe('NDOG RTH high - Dec, 13 2026');
+        expect(last(result.defDate)).toBe('Dec 13, 2026');
+        expect(last(result.shortDate)).toBe('12/13/26');
+        expect(last(result.fullDate)).toBe('Sunday, December 13, 2026');
+        expect(last(result.customTime)).toBe('14:30:05');
+        expect(last(result.shortTime)).toBe('2:30 PM');
+        expect(last(result.naDate)).toBe('NaN');
+    });
 });
