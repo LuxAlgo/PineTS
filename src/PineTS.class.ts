@@ -1230,6 +1230,7 @@ export class PineTS {
                 else if (!dropNewVariables(lctx, null)) context.lctx.delete(id);
             }
         }
+        (context as any)._varsVersion = ((context as any)._varsVersion ?? 0) + 1;
 
         // Roll the strategy ledger back to its pre-last-bar state (no-op for
         // indicators). Mutates context.strategy in place — its identity is
@@ -1546,28 +1547,50 @@ export class PineTS {
                 if (helper.syncToPlot) helper.syncToPlot();
             }
 
-            //shift context
-            const shiftVariables = (container: any) => {
-                for (let ctxVarName of contextVarNames) {
-                    if (!container[ctxVarName]) continue;
-                    for (let key in container[ctxVarName]) {
-                        const item = container[ctxVarName][key];
-
-                        if (item instanceof Series) {
-                            const val = item.get(0);
-                            item.data.push(val);
-                        } else if (Array.isArray(item)) {
-                            // Legacy array support during transition
-                            const val = item[item.length - 1];
-                            item.push(val);
+            // shift context
+            // THE per-bar cost centre. Maintain a precomputed flat list of live
+            // Series and legacy/param Arrays across `context` + all `lctx`, rebuilt
+            // ONLY when `_varsVersion` advances (bar 0, lazy branch entry, or
+            // live rollback). Eliminates per-bar `for..in`, template string
+            // allocations, and `lctx.forEach` callbacks.
+            const ctxAny = context as any;
+            const ver = ctxAny._varsVersion ?? 0;
+            if (ctxAny._shiftCacheVer !== ver) {
+                const shiftSeries: Series[] = [];
+                const shiftArrays: any[][] = [];
+                const collect = (container: any) => {
+                    for (let b = 0; b < 4; b++) {
+                        const ctxVarName = contextVarNames[b];
+                        const bag = container[ctxVarName];
+                        if (!bag) continue;
+                        for (const key in bag) {
+                            const item = bag[key];
+                            if (item instanceof Series) shiftSeries.push(item);
+                            else if (Array.isArray(item)) shiftArrays.push(item);
                         }
                     }
+                };
+                collect(context);
+                if (context.lctx && context.lctx.size > 0) {
+                    for (const lctx of context.lctx.values()) collect(lctx);
                 }
-            };
-
-            shiftVariables(context);
-            if (context.lctx) {
-                context.lctx.forEach((lctx: any) => shiftVariables(lctx));
+                ctxAny._shiftSeries = shiftSeries;
+                ctxAny._shiftArrays = shiftArrays;
+                ctxAny._shiftCacheVer = ver;
+            }
+            const shiftSeries: Series[] = ctxAny._shiftSeries;
+            for (let j = 0, sLen = shiftSeries.length; j < sLen; j++) {
+                const item = shiftSeries[j];
+                const d = item.data;
+                let lookback = item.offset;
+                if (!Number.isInteger(lookback)) lookback = Math.trunc(lookback);
+                const realIndex = d.length - 1 - lookback;
+                d.push(realIndex < 0 || realIndex >= d.length ? NaN : d[realIndex]);
+            }
+            const shiftArrays: any[][] = ctxAny._shiftArrays;
+            for (let j = 0, aLen = shiftArrays.length; j < aLen; j++) {
+                const arr = shiftArrays[j];
+                arr.push(arr[arr.length - 1]);
             }
         }
 
