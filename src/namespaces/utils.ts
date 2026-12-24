@@ -64,6 +64,17 @@ export type PineTypeMap<T> = {
 
 const SCALAR_TYPES = new Set(['number', 'string', 'boolean', 'size']);
 
+// Hoisted helpers for parseArgsForPineParams (avoid allocating 3 closures per call).
+function isSeriesValue(value: any): boolean {
+    return value instanceof Series || isScalarHelper(value);
+}
+function readScalar(value: any, type: string): any {
+    return SCALAR_TYPES.has(type) && isSeriesValue(value) ? Series.from(value).get(0) : value;
+}
+function readNamed(value: any, type: string): any {
+    return type !== undefined && type !== 'series' && type !== 'any' && isSeriesValue(value) ? Series.from(value).get(0) : value;
+}
+
 /** True for the trailing named-arguments object the transpiler emits (`f(a, title="x")` → `f(a, {title: "x"})`). */
 export function isNamedArgsBag(arg: any): boolean {
     return TYPE_CHECK.remaining_options(arg);
@@ -94,63 +105,128 @@ export function parseArgsForPineParams<T>(args: any[], signatures: any[], types:
     if (Array.isArray(signatures) && typeof signatures[0] === 'string') {
         signatures = [signatures];
     }
+    const single = signatures.length === 1 ? signatures[0] : null;
+    const sigCount = signatures.length;
     const options: T = {} as T;
 
-    let options_arg: Partial<T> = {};
+    // `undefined` (not `{}`) is the "no named-args bag seen" marker, so the
+    // return can tell the empty case apart and skip the merge.
+    let options_arg: Partial<T> | undefined = undefined;
 
-    // A variable can arrive as its Series: positional arguments are wrapped by `param()`, and
-    // named values aren't unwrapped at all. Read it at the current bar unless the parameter takes
-    // a series. Without this a positional number / string / bool failed its type check and dropped
-    // every argument after it, and a named plot handle or title was stored as a Series.
-    const isSeriesValue = (value: any) => value instanceof Series || isScalarHelper(value);
-    const readScalar = (value: any, type: string) => (SCALAR_TYPES.has(type) && isSeriesValue(value) ? Series.from(value).get(0) : value);
-    const readNamed = (value: any, type: string) =>
-        type !== undefined && type !== 'series' && type !== 'any' && isSeriesValue(value) ? Series.from(value).get(0) : value;
+    if (single !== null) {
+        let valid0 = true;
+        for (let i = 0; i < args.length; i++) {
+            const arg = args[i];
+            if (arg === undefined) continue;
 
-    const valid = new Array(signatures.length).fill(true);
-    for (let i = 0; i < args.length; i++) {
-        const arg = args[i];
+            if (TYPE_CHECK.remaining_options(arg)) {
+                options_arg = {};
+                for (const key in arg) {
+                    if (Object.prototype.hasOwnProperty.call(arg, key)) {
+                        options_arg[key] = readNamed(arg[key], types[key]);
+                    }
+                }
+                break;
+            }
 
-        // A parameter skipped by named arguments (`f(a, c = 1)` compiles to `f(a, undefined, 1)`)
-        if (arg === undefined) continue;
-
-        if (TYPE_CHECK.remaining_options(arg)) {
-            options_arg = {};
-            for (const key of Object.keys(arg)) options_arg[key] = readNamed(arg[key], types[key]);
-            break;
-        }
-
-        const curOptions = signatures.map((e, idx) => (valid[idx] ? e[i] : undefined));
-
-        for (let o = 0; o < curOptions.length; o++) {
-            const optionName = curOptions[o];
+            if (!valid0) continue;
+            const optionName = single[i];
             if (optionName === undefined) {
-                valid[o] = false;
+                valid0 = false;
                 continue;
             }
 
-            // NaN represents Pine Script's `na` — accept it for numeric and color
-            // parameters (where na is a valid "no value"). For string/boolean/point
-            // parameters, NaN should invalidate the signature to prevent multi-sig
-            // conflicts (e.g., line.new(na,na,na,na) where sig2 maps pos 2 to xloc).
             const expectedType = types[optionName];
             if (typeof arg === 'number' && isNaN(arg) && (expectedType === 'number' || expectedType === 'series')) {
                 options[optionName] = arg;
             } else {
-                const typeChecker = TYPE_CHECK[types[optionName]];
+                const typeChecker = TYPE_CHECK[expectedType];
                 const value = typeof typeChecker === 'function' && !typeChecker(arg) ? readScalar(arg, expectedType) : arg;
                 if (typeof typeChecker === 'function' && typeChecker(value)) {
                     options[optionName] = value;
                 } else {
+                    valid0 = false;
+                }
+            }
+        }
+    } else if (sigCount <= 30) {
+        let validMask = (1 << sigCount) - 1;
+        for (let i = 0; i < args.length; i++) {
+            const arg = args[i];
+            if (arg === undefined) continue;
+
+            if (TYPE_CHECK.remaining_options(arg)) {
+                options_arg = {};
+                for (const key in arg) {
+                    if (Object.prototype.hasOwnProperty.call(arg, key)) {
+                        options_arg[key] = readNamed(arg[key], types[key]);
+                    }
+                }
+                break;
+            }
+
+            for (let o = 0; o < sigCount; o++) {
+                const bit = 1 << o;
+                if ((validMask & bit) === 0) continue;
+                const optionName = signatures[o][i];
+                if (optionName === undefined) {
+                    validMask &= ~bit;
+                    continue;
+                }
+
+                const expectedType = types[optionName];
+                if (typeof arg === 'number' && isNaN(arg) && (expectedType === 'number' || expectedType === 'series')) {
+                    options[optionName] = arg;
+                } else {
+                    const typeChecker = TYPE_CHECK[expectedType];
+                    const value = typeof typeChecker === 'function' && !typeChecker(arg) ? readScalar(arg, expectedType) : arg;
+                    if (typeof typeChecker === 'function' && typeChecker(value)) {
+                        options[optionName] = value;
+                    } else {
+                        validMask &= ~bit;
+                    }
+                }
+            }
+        }
+    } else {
+        const valid = new Array(sigCount).fill(true);
+        for (let i = 0; i < args.length; i++) {
+            const arg = args[i];
+            if (arg === undefined) continue;
+
+            if (TYPE_CHECK.remaining_options(arg)) {
+                options_arg = {};
+                for (const key of Object.keys(arg)) options_arg[key] = readNamed(arg[key], types[key]);
+                break;
+            }
+
+            for (let o = 0; o < sigCount; o++) {
+                if (!valid[o]) continue;
+                const optionName = signatures[o][i];
+                if (optionName === undefined) {
                     valid[o] = false;
+                    continue;
+                }
+
+                const expectedType = types[optionName];
+                if (typeof arg === 'number' && isNaN(arg) && (expectedType === 'number' || expectedType === 'series')) {
+                    options[optionName] = arg;
+                } else {
+                    const typeChecker = TYPE_CHECK[expectedType];
+                    const value = typeof typeChecker === 'function' && !typeChecker(arg) ? readScalar(arg, expectedType) : arg;
+                    if (typeof typeChecker === 'function' && typeChecker(value)) {
+                        options[optionName] = value;
+                    } else {
+                        valid[o] = false;
+                    }
                 }
             }
         }
     }
 
     // Named args (options_arg) take precedence over positional matches (options).
-    // Without this order, multi-signature matching can produce spurious positional
-    // entries (e.g., NaN at position 2 matching 'border_color' in a secondary
-    // signature) that overwrite explicit named arguments.
-    return { ...options, ...options_arg, ...override };
+    // `options` is freshly allocated here, so mutating it in place avoids extra object spreads.
+    if (options_arg !== undefined) Object.assign(options as Record<string, any>, options_arg);
+    if (override !== undefined) Object.assign(options as Record<string, any>, override);
+    return options as T & Partial<T> & Record<string, any>;
 }
