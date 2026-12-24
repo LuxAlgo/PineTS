@@ -4,7 +4,12 @@
 // JavaScript Code Generator for PineScript AST
 // Transforms ESTree-compatible AST into JavaScript code
 
-import { CONTEXT_PINE_VARS, NAMESPACE_COLLISION_NAMES, JS_RESERVED_WORDS, BUILTIN_METHOD_NAMES } from '../settings';
+import { CONTEXT_PINE_VARS, NAMESPACE_COLLISION_NAMES, JS_RESERVED_WORDS, BUILTIN_METHOD_NAMES, CALLSITE_ID_FUNCTIONS } from '../settings';
+
+// Pure function collision names that expose NO member/enum constants of their own.
+// When a user declares a variable with one of these names (e.g. `var linefill fill = na`),
+// `fill.set_color(...)` MUST target the renamed user variable, not the `fill` function.
+const PURE_FUNCTION_COLLISION_NAMES = new Set(['fill', ...CALLSITE_ID_FUNCTIONS]);
 import { BUILTIN_PARAMS } from './builtinParams';
 import { resolveFunctionOverloads } from './overloads';
 
@@ -435,7 +440,8 @@ export class CodeGenerator {
                 !node.computed &&
                 node.object?.type === 'Identifier' &&
                 renameMap.has(node.object.name) &&
-                NAMESPACE_COLLISION_NAMES.has(node.object.name)
+                NAMESPACE_COLLISION_NAMES.has(node.object.name) &&
+                !PURE_FUNCTION_COLLISION_NAMES.has(node.object.name)
             ) {
                 // size.tiny → namespace access, skip object, skip property.
                 // (A JS-reserved object — `new.new()`, `delete.x` — has no

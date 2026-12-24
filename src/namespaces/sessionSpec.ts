@@ -68,11 +68,11 @@ export function parseSessionSpec(spec: string): SessionSpec | null {
         const startMin = parseInt(match[2], 10);
         const endHour = parseInt(match[3], 10);
         const endMin = parseInt(match[4], 10);
-        if (startHour > 23 || startMin > 59 || endHour > 23 || endMin > 59) return null;
+        if (startHour > 23 || startMin > 59 || endMin > 59 || endHour > 24 || (endHour === 24 && endMin !== 0)) return null;
 
         const start = startHour * 60 + startMin;
-        // "0000" as an end time means end-of-day midnight (24:00).
-        const end = endHour === 0 && endMin === 0 ? 1440 : endHour * 60 + endMin;
+        // "0000" or "2400" as an end time means end-of-day midnight (24:00).
+        const end = (endHour === 0 || endHour === 24) && endMin === 0 ? 1440 : endHour * 60 + endMin;
         windows.push({ start, end });
     }
 
