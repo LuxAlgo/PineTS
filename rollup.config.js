@@ -132,7 +132,7 @@ const BrowserConfigDev = {
             sourceMap: true,
             minify: false,
             treeShaking: false,
-            target: 'es2020',
+            target: 'es2022',
         }),
 
     ],
@@ -165,6 +165,7 @@ const ESConfigDev = {
             sourceMap: true,
             minify: false,
             treeShaking: false,
+            target: 'es2022',
         }),
 
     ],
@@ -197,7 +198,7 @@ const ESBrowserConfigDev = {
             sourceMap: true,
             minify: false,
             treeShaking: false,
-            target: 'es2020',
+            target: 'es2022',
         }),
     ],
 };
@@ -264,7 +265,7 @@ const BrowserConfigProd = {
             sourceMap: true,
             minify: true,
             treeShaking: true,
-            target: 'es2020',
+            target: 'es2022',
         }),
 
     ],
@@ -297,6 +298,7 @@ const ESConfigProd = {
             sourceMap: true,
             minify: true,
             treeShaking: true,
+            target: 'es2022',
         }),
     ],
 };
@@ -328,7 +330,7 @@ const ESBrowserConfigProd = {
             sourceMap: true,
             minify: true,
             treeShaking: true,
-            target: 'es2020',
+            target: 'es2022',
         }),
     ],
 };
