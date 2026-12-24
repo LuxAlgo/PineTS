@@ -11,7 +11,7 @@ export class Timeframe {
     constructor(private context: any) {}
 
     param(source: any, index: number = 0, name?: string) {
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     }
 
     /** Parsed chart timeframe (cached); null when the context timeframe is not a valid timeframe string. */
@@ -86,8 +86,8 @@ export class Timeframe {
     public change(timeframe: any): boolean {
         const tf = this.resolve(timeframe, 'timeframe.change', (s) => `Cannot parse resolution '${s}'. - Invalid format`);
 
-        const currentTime = Series.from(this.context.data.openTime).get(0);
-        const prevTime = Series.from(this.context.data.openTime).get(1);
+        const currentTime = Series.valueAt(this.context.data.openTime, 0);
+        const prevTime = Series.valueAt(this.context.data.openTime, 1);
 
         if (isNaN(currentTime) || isNaN(prevTime)) return false;
 

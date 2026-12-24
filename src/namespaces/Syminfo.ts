@@ -9,7 +9,7 @@ import { stripTickerModifier } from '../tickerModifier';
  * modifiers removed. Both are empty for a symbol without a prefix, as on TradingView.
  */
 function splitSymbol(symbol: any): [string, string] {
-    const value = Series.from(symbol).get(0);
+    const value = Series.valueOf(symbol);
     if (value == null || (typeof value === 'number' && isNaN(value))) return ['', ''];
     const plain = stripTickerModifier(String(value));
     const at = plain.indexOf(':');
@@ -24,7 +24,7 @@ function splitSymbol(symbol: any): [string, string] {
 export function createSyminfo(info: any): any {
     return {
         ...info,
-        param: (source: any, index: number = 0) => Series.from(source).get(index),
+        param: (source: any, index: number = 0) => Series.valueAt(source, index),
         __ticker: (symbol: any) => splitSymbol(symbol)[1],
         __prefix: (symbol: any) => splitSymbol(symbol)[0],
     };

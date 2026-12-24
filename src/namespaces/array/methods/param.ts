@@ -4,7 +4,7 @@ import { Series } from '../../../Series';
 
 export function param(context: any) {
     return (source: any, index: number = 0) => {
-        return Series.from(source).get(index);
+        return Series.valueAt(source, index);
     };
 }
 
