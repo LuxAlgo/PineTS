@@ -100,6 +100,7 @@ export class PineTS {
     }
 
     private _maxLoops: number = 500000;
+    private _maxWorkUnits?: number;
     private _inheritedExecutionBudget?: ExecutionBudget;
     private _providerLoadBudget: ExecutionBudget;
     private _hasBegunRun = false;
@@ -139,6 +140,7 @@ export class PineTS {
         // The initial fetch belongs to the first run. Later executions reuse
         // local candles but get fresh run-wide counters, as before hardening.
         this._providerLoadBudget = new ExecutionBudget(this._maxLoops, {
+            maxWorkUnits: this._maxWorkUnits,
             deadline: this._executionTimeoutMs === undefined ? undefined : Date.now() + this._executionTimeoutMs,
             signal: this._abortSignal,
         });
@@ -295,12 +297,20 @@ export class PineTS {
         private limit?: number,
         private sDate?: number,
         private eDate?: number,
-        options: { executionBudget?: ExecutionBudget; signal?: AbortSignal; deadline?: number } = {},
+        options: {
+            executionBudget?: ExecutionBudget;
+            signal?: AbortSignal;
+            deadline?: number;
+            maxWorkUnits?: number;
+        } = {},
     ) {
+        if (options.maxWorkUnits !== undefined) this._maxWorkUnits = options.maxWorkUnits;
+
         // Data loading starts eagerly in the constructor. Secondary executions
         // must provide their parent's budget here, before the first provider call.
         this._inheritedExecutionBudget = options.executionBudget;
         this._providerLoadBudget = options.executionBudget ?? new ExecutionBudget(this._maxLoops, {
+            maxWorkUnits: this._maxWorkUnits,
             signal: options.signal,
             deadline: options.deadline,
         });
