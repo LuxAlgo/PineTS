@@ -61,10 +61,10 @@ export class PercentileArray {
         const removals = Math.max(0, held + 1 - length);
         const fill = Math.max(0, available - Math.min(held + 1, length));
         const rollbackOps = rollback ? this.undoLog.length : 0;
-        // Each insert/remove/undo may search and shift the sorted array; a fill may also shift
-        // held values. The bound includes a possible commit compaction and same-bar rollback.
-        const maxSize = Math.max(this.arr.length, this.held.length, held) + fill + rollbackOps + 1;
-        this.budget?.chargeWork((1 + removals + fill + rollbackOps) * (3 * maxSize + 2), 'ta.percentile');
+        // Charge based on the active window (`held` / `this.arr.length`), not dead tombstones
+        // waiting in `this.held` prior to lazy compaction in `commit()`.
+        const maxSize = Math.max(this.arr.length, held) + fill + rollbackOps + 1;
+        this.budget?.chargeWork((1 + removals + fill + rollbackOps) * (maxSize + 1), 'ta.percentile');
         if (length > this.reservedLength) {
             this.budget?.chargeMemory(32 * (length - this.reservedLength), 'ta.percentile');
             this.reservedLength = length;
