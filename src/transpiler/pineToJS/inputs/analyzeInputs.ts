@@ -2,6 +2,7 @@
 // Copyright (C) 2026 LuxAlgo
 
 import { Identifier, Literal, ObjectExpression, Property } from '../ast';
+import { NAMESPACE_COLLISION_NAMES } from '../../settings';
 import { ConstEnv, ConstType, ConstValue, dottedName, evalConst, finalizeConst, SOURCE_BUILTINS } from './constEval';
 import { describeArgument, inferQualified, QualifierEnv, startPos, ValueType } from './qualifiers';
 
@@ -691,6 +692,9 @@ class InputAnalyzer {
             if (node.type !== 'Identifier') return;
             if (parent?.type === 'Property' && key === 'key') return;
             if (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) return;
+            // A built-in namespace used for member access (e.g. `size.auto`) is still the
+            // namespace even when a user variable of the same name holds an input value.
+            if (parent?.type === 'MemberExpression' && key === 'object' && !parent.computed && NAMESPACE_COLLISION_NAMES.has(node.name)) return;
             const sym = scope.resolve(node.name);
             if (!sym) return;
             if (sym.kind === 'loop' || sym.kind === 'param') {

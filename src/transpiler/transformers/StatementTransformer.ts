@@ -157,22 +157,24 @@ export function transformAssignmentExpression(node: any, scopeManager: ScopeMana
             const [varName, kind] = scopeManager.getVariable(name);
             const isRenamed = varName !== name;
 
+            // Function parameters (local series vars) also need unwrapping for UDT field assignment:
+            // w.val = x  →  $.get(w, 0).val = x
+            // Check BEFORE `isRenamed` so a parameter shadowing a global UDT type name
+            // (`manage_kz(kz kz, ...)`) does not resolve to the outer type constructor.
+            if (scopeManager.isLocalSeriesVar(name)) {
+                const plainId = ASTFactory.createIdentifier(name);
+                plainId._skipTransformation = true;
+                rootOwner.object = ASTFactory.createGetCall(plainId, 0);
+            }
             // Only transform if the variable has been renamed (i.e., it's a user-defined variable)
             // Context-bound variables that are NOT renamed (like 'display', 'ta', 'input') should NOT be transformed
-            if (isRenamed && !scopeManager.isLoopVariable(name)) {
+            else if (isRenamed && !scopeManager.isLoopVariable(name)) {
                 // Transform root object to scoped variable reference with [0] access
                 // trade2.active = false       ->  $.get($.let.glb1_trade2, 0).active = false
                 // _outer.inner.value = close  ->  $.get($.var.glb1__outer, 0).inner.value = close
                 const contextVarRef = createScopedVariableReference(name, scopeManager);
                 const getCall = ASTFactory.createGetCall(contextVarRef, 0);
                 rootOwner.object = getCall;
-            }
-            // Function parameters (local series vars) also need unwrapping for UDT field assignment:
-            // w.val = x  →  $.get(w, 0).val = x
-            else if (scopeManager.isLocalSeriesVar(name)) {
-                const plainId = ASTFactory.createIdentifier(name);
-                plainId._skipTransformation = true;
-                rootOwner.object = ASTFactory.createGetCall(plainId, 0);
             }
         }
     }
@@ -426,6 +428,20 @@ export function walkInitExpression(expr: any, scopeManager: ScopeManager): void 
                 }
                 if (node.property && node.property.type === 'Identifier') {
                     node.property.parent = node;
+                }
+                // `$.toTuple(expr, N)[0]` is emitted by AnalysisPass for tuple destructuring
+                // inside switch/if/loop value IIFEs. Walk `expr` before transformMemberExpression
+                // hoists `$.toTuple(...)` into a `$.param(...)` temp, otherwise identifiers inside
+                // `expr` stay bare and trip ClosedWorldVerifier.
+                if (
+                    node.computed &&
+                    node.object?.type === 'CallExpression' &&
+                    node.object.callee?.type === 'MemberExpression' &&
+                    node.object.callee.object?.name === CONTEXT_NAME &&
+                    node.object.callee.property?.name === 'toTuple' &&
+                    node.object.arguments?.[0]
+                ) {
+                    c(node.object.arguments[0], { parent: node.object });
                 }
                 // Transform array indices first
                 transformMemberExpression(node, '', scopeManager);
@@ -926,7 +942,11 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                                 node.parent &&
                                 node.parent.type === 'MemberExpression' &&
                                 node.parent.object === node;
-                            if (!isNamespaceObject) {
+                            const isCallee =
+                                node.parent &&
+                                node.parent.type === 'CallExpression' &&
+                                node.parent.callee === node;
+                            if (!isNamespaceObject && !isCallee) {
                                 node.computed = true;
                                 addArrayAccess(node, state);
                             }
@@ -945,6 +965,13 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                     }
                 },
                 CallExpression(node: any, state: ScopeManager, c: any) {
+                    if (
+                        node.callee?.type === 'Identifier' &&
+                        NAMESPACES_LIKE.includes(node.callee.name) &&
+                        state.isContextBound(node.callee.name)
+                    ) {
+                        node.callee = ASTFactory.createMemberExpression(node.callee, ASTFactory.createIdentifier('any'));
+                    }
                     node.callee.parent = node;
                     c(node.callee, state);
                     for (const arg of node.arguments) {
@@ -971,7 +998,11 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                             node.parent &&
                             node.parent.type === 'MemberExpression' &&
                             node.parent.object === node;
-                        if (!isNamespaceObject) {
+                        const isCallee =
+                            node.parent &&
+                            node.parent.type === 'CallExpression' &&
+                            node.parent.callee === node;
+                        if (!isNamespaceObject && !isCallee) {
                             node.computed = true;
                             addArrayAccess(node, state);
                         }
@@ -995,6 +1026,15 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                 }
             },
             CallExpression(node: any, state: ScopeManager, c: any) {
+                // Rewrite bare dual-use namespace calls (e.g. `na(x)` -> `na.any(x)`) without
+                // hoisting temp vars out of the loop header (v6 re-evaluates the bound each iter).
+                if (
+                    node.callee?.type === 'Identifier' &&
+                    NAMESPACES_LIKE.includes(node.callee.name) &&
+                    state.isContextBound(node.callee.name)
+                ) {
+                    node.callee = ASTFactory.createMemberExpression(node.callee, ASTFactory.createIdentifier('any'));
+                }
                 // Set parent on callee so transformMemberExpression knows it's already being called
                 // (prevents auto-call conversion: e.g. array.size -> array.size())
                 node.callee.parent = node;
@@ -1024,7 +1064,11 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                             node.parent &&
                             node.parent.type === 'MemberExpression' &&
                             node.parent.object === node;
-                        if (!isNamespaceObject) {
+                        const isCallee =
+                            node.parent &&
+                            node.parent.type === 'CallExpression' &&
+                            node.parent.callee === node;
+                        if (!isNamespaceObject && !isCallee) {
                             node.computed = true;
                             addArrayAccess(node, state);
                         }
@@ -1043,6 +1087,13 @@ export function transformForStatement(node: any, scopeManager: ScopeManager, c: 
                 }
             },
             CallExpression(node: any, state: ScopeManager, c: any) {
+                if (
+                    node.callee?.type === 'Identifier' &&
+                    NAMESPACES_LIKE.includes(node.callee.name) &&
+                    state.isContextBound(node.callee.name)
+                ) {
+                    node.callee = ASTFactory.createMemberExpression(node.callee, ASTFactory.createIdentifier('any'));
+                }
                 node.callee.parent = node;
                 c(node.callee, state);
                 for (const arg of node.arguments) {
