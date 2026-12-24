@@ -1578,6 +1578,20 @@ export class Parser {
         }
         if (last.type === 'VariableDeclaration') {
             const declarator = last.declarations[last.declarations.length - 1];
+            if (declarator?.id?.type === 'ArrayPattern') {
+                // Tuple destructuring (`[a, b, c] = expr`) yields the tuple of assigned values,
+                // matching TradingView's implicit-return semantics (e.g. inside `if` branches).
+                const elements = declarator.id.elements;
+                if (
+                    Array.isArray(elements) &&
+                    elements.length > 0 &&
+                    elements.every((el: any) => el?.type === 'Identifier' && el.name !== '_')
+                ) {
+                    statements.push(emit(new ArrayExpression(elements.map((el: any) => new Identifier(el.name)))));
+                    return true;
+                }
+                return false;
+            }
             if (declarator?.id?.type !== 'Identifier') return false;
             statements.push(emit(new Identifier(declarator.id.name)));
             return true;
