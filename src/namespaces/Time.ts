@@ -6,6 +6,7 @@ import { parseSessionSpec, isInSessionSpec } from './sessionSpec';
 import { PineRuntimeError } from '../errors/PineRuntimeError';
 import { canonicalTimeframe, parseTimeframe, ParsedTimeframe, timeframeBarEnd } from '../timeframe';
 import { tradingPeriodStart } from './tradingPeriod';
+import { getContextMarketTime } from '../marketData/MarketTime';
 
 // Upper bound on the bars a negative bars_back or a timeframe_bars_back offset walks.
 const MAX_PERIOD_STEPS = 5000;
@@ -184,8 +185,14 @@ export class TimeHelper {
         const unwrapped = unwrapTimeArgs(args);
         const parsed = parseArgsForPineParams<any>(unwrapped, TIME_SIGNATURES, TIME_ARGS_TYPES);
 
-        const barsBack = parsed.bars_back ?? 0;
-        const tfBarsBack = parsed.timeframe_bars_back ?? 0;
+        const rawBarsBack = parsed.bars_back ?? 0;
+        const rawTfBarsBack = parsed.timeframe_bars_back ?? 0;
+        if ((typeof rawBarsBack === 'number' && !Number.isFinite(rawBarsBack) && !Number.isNaN(rawBarsBack)) ||
+            (typeof rawTfBarsBack === 'number' && !Number.isFinite(rawTfBarsBack) && !Number.isNaN(rawTfBarsBack))) {
+            return NaN;
+        }
+        const barsBack = Number.isNaN(rawBarsBack) ? 0 : Math.trunc(rawBarsBack);
+        const tfBarsBack = Number.isNaN(rawTfBarsBack) ? 0 : Math.trunc(rawTfBarsBack);
         const timeframe = parsed.timeframe || '';
         const isClose = this.dataField === 'closeTime';
         const sameTf = !timeframe || canonicalTimeframe(timeframe) === canonicalTimeframe(this.context.timeframe);
@@ -213,6 +220,14 @@ export class TimeHelper {
         // Open of the chart bar `bars_back` bars ago; a negative offset projects the expected future bar.
         const openTime = Series.from(this.context.data.openTime);
         let barOpen = barsBack >= 0 ? openTime.get(barsBack) : openTime.get(0);
+        const marketTime = getContextMarketTime(this.context);
+        if (!sameTf && !parsed.session && (!parsed.timezone || parsed.timezone === exchangeTz) && marketTime) {
+            // Resolve the chart-bar offset before the target-period offset. Only
+            // actual chart keys can be looked up in a host dataset.
+            const key = barsBack < 0 ? this.context.marketData?.[this.context.idx - barsBack]?.openTime : barOpen;
+            const period = marketTime.period(chartTf, tf, key, tfBarsBack);
+            if (period !== undefined) return (isClose ? period?.closeTime : period?.openTime) ?? NaN;
+        }
         if (barOpen == null || isNaN(barOpen)) return NaN;
         if (barsBack < 0) {
             if (!chartTf || -barsBack > MAX_PERIOD_STEPS) return NaN;

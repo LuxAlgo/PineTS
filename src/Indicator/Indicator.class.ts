@@ -2,7 +2,7 @@
 // Copyright (C) 2026 LuxAlgo
 
 import { transpile } from '../transpiler/index';
-import { VIEWPORT_DEPENDENT_BUILTINS } from '../transpiler/settings';
+import { MARKET_TIME_DEPENDENT_BUILTINS, VIEWPORT_DEPENDENT_BUILTINS } from '../transpiler/settings';
 import { scanInputs } from './scanInputs';
 import { buildInputProxy } from './inputProxy';
 import { normalizeColorToRgbaHex } from '../namespaces/color/PineColor';
@@ -130,6 +130,7 @@ export class Indicator {
         });
 
         const usesVisibleRange = detectViewportUsage(fn);
+        const usesMarketTime = detectMarketTimeUsage(fn);
         const ltfSlices = (fn as any)._ltfSlices;
 
         const self = this;
@@ -139,6 +140,7 @@ export class Indicator {
                 return self.getRuntimeInputs();
             },
             usesVisibleRange,
+            usesMarketTime,
             ltfSlices,
         };
         this._preparedByMode.set(cacheKey, prepared);
@@ -310,4 +312,22 @@ function detectViewportUsage(fn: Function): boolean {
         const escaped = name.replace(/\./g, '\\.');
         return new RegExp(`\\b${escaped}\\b`).test(body);
     });
+}
+
+const MARKET_TIME_COMPILED_PATTERNS = MARKET_TIME_DEPENDENT_BUILTINS.map(
+    (name) => new RegExp(`\\b${name.replace(/\./g, '\\.')}\\b`),
+);
+const marketTimeUsageCache = new WeakMap<Function, boolean>();
+
+/**
+ * Static analysis on a compiled PineTS or JS function body: true iff it
+ * references a built-in that consumes host-provided market calendars.
+ */
+export function detectMarketTimeUsage(fn: Function): boolean {
+    const cached = marketTimeUsageCache.get(fn);
+    if (cached !== undefined) return cached;
+    const body = fn.toString();
+    const uses = MARKET_TIME_COMPILED_PATTERNS.some((pattern) => pattern.test(body));
+    marketTimeUsageCache.set(fn, uses);
+    return uses;
 }

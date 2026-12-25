@@ -242,6 +242,7 @@ export class FMPProvider extends BaseProvider<FMPProviderConfig> {
         options?: ProviderRequestOptions,
     ): Promise<Kline[]> {
         this.ensureConfigured();
+        tickerId = tickerId.slice(tickerId.indexOf(':') + 1);
 
         try {
             const tfKey = timeframe.toUpperCase();
@@ -412,7 +413,8 @@ export class FMPProvider extends BaseProvider<FMPProviderConfig> {
 
     async getSymbolInfo(tickerId: string, options?: ProviderRequestOptions): Promise<ISymbolInfo> {
         this.ensureConfigured();
-        tickerId = stripTickerModifier(tickerId); // chart-type modifiers never reach the venue API
+        tickerId = stripTickerModifier(tickerId);
+        tickerId = tickerId.slice(tickerId.indexOf(':') + 1);
 
         // Return cached symbolInfo if available
         if (this._symbolInfoCache.has(tickerId)) {

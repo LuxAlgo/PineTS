@@ -54,6 +54,11 @@ export const ASYNC_METHODS = ['request.security', 'request.security_lower_tf', '
 // but a user identifier accidentally containing the substring is not.
 export const VIEWPORT_DEPENDENT_BUILTINS = ['chart.left_visible_bar_time', 'chart.right_visible_bar_time'];
 
+// Compiled-output built-ins that consume host-provided market time calendars
+// (`MarketTimeCache`). Checked against transpiled function source to skip
+// `marketTime` lookups for scripts that never read calendar-backed time values.
+export const MARKET_TIME_DEPENDENT_BUILTINS = ['time_tradingday', 'time.any', 'time_close.any', 'timeframe.change'];
+
 // Namespaces whose method calls receive a transpiler-injected trailing
 // options object containing `{ __callsiteId }` to uniquely identify the
 // AST call site at runtime. The runtime helper `extractCallsiteId(args)`

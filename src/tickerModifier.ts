@@ -67,13 +67,21 @@ export function splitTickerModifier(tickerId: string): { symbol: string; modifie
 
 /**
  * The ticker id a data source can serve: an encoded id's symbol, keeping a chart-type suffix
- * (`={"session":"extended","symbol":"SYM"};heikinashi` → `SYM;heikinashi`). Session and
- * adjustment modifiers are dropped: no bundled provider serves them.
+ * (`={"session":"extended","symbol":"SYM"};heikinashi` → `SYM;heikinashi`).
+ * A selected session can travel separately in provider request options.
  */
 export function plainTickerId(tickerId: string): string {
     if (typeof tickerId !== 'string') return tickerId;
     const { symbol, modifier } = splitTickerModifier(tickerId);
     return modifier ? `${symbol};${modifier}` : symbol;
+}
+
+/** The explicit session in a ticker id, independent of its chart type. */
+export function tickerSession(tickerId: string): string | undefined {
+    const { modifier } = splitTickerModifier(tickerId);
+    const base = modifier ? tickerId.slice(0, tickerId.lastIndexOf(';')) : tickerId;
+    const { session } = decodeTickerId(base).modifiers;
+    return typeof session === 'string' && session.length > 0 ? session : undefined;
 }
 
 /** The plain symbol with any chart-type modifier removed. */

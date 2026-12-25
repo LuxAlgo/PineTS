@@ -229,6 +229,7 @@ export class AlpacaProvider extends BaseProvider<AlpacaProviderConfig> {
         options?: ProviderRequestOptions,
     ): Promise<Kline[]> {
         this.ensureConfigured();
+        tickerId = tickerId.slice(tickerId.indexOf(':') + 1);
 
         try {
             const alpacaTf = this._resolveTimeframe(timeframe);
@@ -356,7 +357,8 @@ export class AlpacaProvider extends BaseProvider<AlpacaProviderConfig> {
 
     async getSymbolInfo(tickerId: string, options?: ProviderRequestOptions): Promise<ISymbolInfo> {
         this.ensureConfigured();
-        tickerId = stripTickerModifier(tickerId); // chart-type modifiers never reach the venue API
+        tickerId = stripTickerModifier(tickerId);
+        tickerId = tickerId.slice(tickerId.indexOf(':') + 1);
 
         try {
             const asset = await this._fetchAsset(tickerId, options);
