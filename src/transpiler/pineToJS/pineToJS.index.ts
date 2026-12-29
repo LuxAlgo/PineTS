@@ -14,6 +14,23 @@ import { extractPineScriptVersion } from './version';
 export { extractPineScriptVersion };
 
 /**
+ * TradingView accepts comma-terminated `switch` arms:
+ *
+ *     color = switch style
+ *         'Dashed' => line.style_dashed,
+ *         'Dotted' => line.style_dotted,
+ *         => line.style_solid
+ *
+ * The grammar here does not, and the trailing comma additionally makes the lexer join the next
+ * arm onto that line, which swallows an arm and leaves the bare `=>` default dangling. Dropping
+ * the separator is semantically neutral (it is a separator, not an expression operator) and makes
+ * both spellings parse.
+ */
+export function normalizeSwitchArmCommas(source: string): string {
+    return source.replace(/^([ \t]+[^\n]*?=>[^\n]*?)[ \t]*,[ \t]*$/gm, '$1');
+}
+
+/**
  * `options.libraries` maps import paths (`user/library/version`) to library
  * sources; the libraries the script imports are linked into its code. Imports
  * without a source are listed in `unresolvedImports` and left out of the code.
@@ -39,7 +56,7 @@ export function pineToJS(sourceCode: string, options: any = {}) {
 
     try {
         // Step 1: Tokenize
-        const lexer = new Lexer(sourceCode);
+        const lexer = new Lexer(normalizeSwitchArmCommas(sourceCode));
         const tokens = lexer.tokenize();
 
         // Step 2: Parse to AST
