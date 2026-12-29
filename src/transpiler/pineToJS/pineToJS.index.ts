@@ -31,6 +31,28 @@ export function normalizeSwitchArmCommas(source: string): string {
 }
 
 /**
+ * Published scripts sometimes pack their imports onto one line:
+ *
+ *     import PineCoders/Time/3 as pct, import kaigouthro/hsvColor/15 as kai
+ *
+ * TradingView accepts that; this grammar expects one import per line. Split them so each import
+ * is its own statement - purely structural, no semantic change.
+ */
+export function normalizeImportLists(source: string): string {
+    if (!/^\s*import\s/m.test(source)) return source;
+    return source
+        .split('\n')
+        .map((line) => {
+            if (!/^\s*import\s/.test(line)) return line;
+            const parts = line.split(/,\s*(?=import\s)/);
+            if (parts.length === 1) return line;
+            const indent = line.match(/^\s*/)?.[0] ?? '';
+            return parts.map((part, i) => (i === 0 ? part : indent + part.trim())).join('\n');
+        })
+        .join('\n');
+}
+
+/**
  * `options.libraries` maps import paths (`user/library/version`) to library
  * sources; the libraries the script imports are linked into its code. Imports
  * without a source are listed in `unresolvedImports` and left out of the code.
@@ -56,7 +78,7 @@ export function pineToJS(sourceCode: string, options: any = {}) {
 
     try {
         // Step 1: Tokenize
-        const lexer = new Lexer(normalizeSwitchArmCommas(sourceCode));
+        const lexer = new Lexer(normalizeImportLists(normalizeSwitchArmCommas(sourceCode)));
         const tokens = lexer.tokenize();
 
         // Step 2: Parse to AST
