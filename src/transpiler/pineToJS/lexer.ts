@@ -236,7 +236,11 @@ export class Lexer {
         // previous line cannot be complete because it ends in a binary /
         // assignment / ternary operator, a comma, or `and` / `or`: the intent
         // is unambiguous and real scripts do it.
-        if (width % Lexer.TAB_WIDTH !== 0 || this.isContinuationFromPrevToken()) {
+        //
+        // A line at column 0 never continues anything: it is a new top-level
+        // statement. Without this, a call wrapped onto a trailing comma
+        // (`box.new(...,` / ` text_color = ...)`) swallows the next declaration.
+        if (width > 0 && (width % Lexer.TAB_WIDTH !== 0 || this.isContinuationFromPrevToken())) {
             this.joinWithPreviousLine(width);
             return;
         }
